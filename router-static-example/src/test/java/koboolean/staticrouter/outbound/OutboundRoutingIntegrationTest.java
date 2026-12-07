@@ -23,6 +23,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -159,7 +160,16 @@ class OutboundRoutingIntegrationTest {
                 UUID.randomUUID().toString(), NodeMessageType.REQUEST, NODE_ID, Instant.now(), requestId, request));
     }
 
+    // Concurrent REQUESTs may be answered in any order: a frame read while waiting for another request is
+    // kept here (one test instance per test method, so nothing carries over between tests).
+    private final Map<String, JsonNode> earlyEnvelopes = new HashMap<>();
+
     private JsonNode awaitEnvelope(NodeMessageType type, String requestId) throws InterruptedException {
+        String key = type.name() + ":" + requestId;
+        JsonNode early = earlyEnvelopes.remove(key);
+        if (early != null) {
+            return early;
+        }
         long deadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
         while (System.nanoTime() < deadline) {
             String frame = CONSOLE.awaitTextFrame(1);
@@ -167,9 +177,11 @@ class OutboundRoutingIntegrationTest {
                 continue;
             }
             JsonNode envelope = JsonMapper.shared().readTree(frame);
-            if (type.name().equals(envelope.path("type").asString()) && requestId.equals(envelope.path("requestId").asString())) {
+            String frameKey = envelope.path("type").asString() + ":" + envelope.path("requestId").asString();
+            if (key.equals(frameKey)) {
                 return envelope;
             }
+            earlyEnvelopes.put(frameKey, envelope);
         }
         throw new AssertionError("Timed out waiting for " + type + " requestId=" + requestId);
     }

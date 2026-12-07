@@ -64,7 +64,7 @@ request without the field - currently behaves like INTERNAL_ONLY**, and a checke
 uncertain verdict does too. There is no fallback to an external Worker: no LOCAL-only Worker
 left → `422` with `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`,
 `SENSITIVE_DATA_NO_LOCAL_WORKER` or `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER`. Laya's tier and the
-selection below are unchanged; they run on what is left. Policy code: `koboolean.layarouter.policy`. Needs infra-node `0.1.6`. See
+selection below are unchanged; they run on what is left. Policy code: `koboolean.layarouter.policy`. Needs infra-node `0.1.6` or later. See
 "Data routing policy" in the root README.
 
 laya-java's `Router` picks the checkpoint per request, as the Python `laya.Router` does:
