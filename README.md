@@ -1052,6 +1052,13 @@ Laya tier → tier mapping + fallback → Load Score → selected Worker re-chec
   INTERNAL_ONLY**, and so does a request without `dataRoutingPolicy` (an older Console): such a
   request is refused with `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has no
   LOCAL-only Worker. The Laya Routers log a startup warning saying so.
+- **Response schema (`RoutingRequest.responseFormat`, `infra-node` `0.1.8`).** A `json_schema` request's schema - its name,
+  description, property names, `enum` / `const` / `default` / `examples` values - is user data as much as the messages. Console
+  sends it only to a Router that declares `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (`infra.node.capabilities`), and only over an
+  OUTBOUND connection; to any other Router it sends no schema and, under `AUTO`, LOCAL-only candidates. **None of the Routers
+  in this repository declares it** - none ships a sensitivity checker, so `AUTO` already keeps every request LOCAL-only here.
+  Declare it only together with a checker that judges the schema as well as the messages (locally - never send the schema
+  to an external service to be judged).
 - **Behavior change.** Before `dataRoutingPolicy`, a request without `privateData` could reach a
   Worker that is not LOCAL-only in every Router (Static and Laya with `external-penalty`, Jev and
   Spring AI by their own choice). Now that needs `EXTERNAL_ALLOWED`; a Team that relies on
