@@ -430,16 +430,18 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.6'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.7'
 }
 ```
 
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.6`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
-send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), and `0.1.6`
-adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)). Until a version is on Maven Central, publish it
+The Java Router examples use `0.1.7`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
+adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
+adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console sends it only to Workers, so
+Routers are unaffected). Until a version is on Maven Central, publish it
 locally from the `infra-node` repository first (the root build also reads `mavenLocal()`):
 
 ```bash
@@ -1830,7 +1832,7 @@ Start by adding the `infra-node` dependency to the Router project.
 
 ```gradle
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.6'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.7'
 }
 ```
 
