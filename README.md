@@ -430,14 +430,14 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.10'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
 }
 ```
 
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.10`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+The Java Router examples use `0.1.11`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
 send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
 adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
 adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console sends it only to Workers, so
@@ -445,7 +445,8 @@ Routers are unaffected), `0.1.8` adds `RoutingRequest.responseFormat`, and `0.1.
 OUTBOUND Router that does not declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` and adds the DIRECT v2 paths (none of the examples
 declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-policy)). `0.1.10` adds Worker tool-calling
 capabilities, the health `capabilityRevision` and Worker-only DIRECT v3 paths; Routers are unaffected (there is no Router v3, and the
-tool guard leaves Router handlers alone). Until a version is on Maven Central, publish it
+tool guard leaves Router handlers alone). `0.1.11` makes the node API key check fail-closed: every inbound HTTP path needs
+`X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). Until a version is on Maven Central, publish it
 locally from the `infra-node` repository first (the root build also reads `mavenLocal()`):
 
 ```bash
@@ -1850,7 +1851,7 @@ Start by adding the `infra-node` dependency to the Router project.
 
 ```gradle
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.10'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
 }
 ```
 
