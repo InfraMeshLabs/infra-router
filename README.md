@@ -430,20 +430,23 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.9'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
 }
 ```
 
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.9`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+The Java Router examples use `0.1.11`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
 send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
 adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
 adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console sends it only to Workers, so
 Routers are unaffected), `0.1.8` adds `RoutingRequest.responseFormat`, and `0.1.9` refuses a response schema in an
 OUTBOUND Router that does not declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` and adds the DIRECT v2 paths (none of the examples
-declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-policy)). Until a version is on Maven Central, publish it
+declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-policy)). `0.1.10` adds Worker tool-calling
+capabilities, the health `capabilityRevision` and Worker-only DIRECT v3 paths; Routers are unaffected (there is no Router v3, and the
+tool guard leaves Router handlers alone). `0.1.11` makes the node API key check fail-closed: every inbound HTTP path needs
+`X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). Until a version is on Maven Central, publish it
 locally from the `infra-node` repository first (the root build also reads `mavenLocal()`):
 
 ```bash
@@ -963,14 +966,15 @@ the text it is judging. The guarantee therefore comes from policy, not detection
   [`dataRoutingPolicy: INTERNAL_ONLY`](#data-routing-policy), so no request of that team can
   reach an external provider whatever any detector decides.
 
-No Router refuses a request on an automatic judgement of its content today; `AUTO` would be
-the place for one (see [Data routing policy](#data-routing-policy)), and until a checker exists it
-keeps the request on LOCAL-only Workers without judging:
+`AUTO` is the place for an automatic judgement (see [Data routing policy](#data-routing-policy)). Only the Java Laya Router ships a
+checker, and only when it is turned on (`router.sensitivity.enabled` - rules for actual values plus a local model, see its module
+README); every other Router, and the Java Laya Router with it off, keeps `AUTO` requests on LOCAL-only Workers without judging:
 
 | Router | Judges the content | Why |
 |---|---|---|
 | Spring AI | yes, best-effort, as a preference only | Its routing model already reads the messages (a local Ollama model by default), so asking for `sensitiveData` in the same answer costs no extra call and sends the content nowhere new. The prompt asks the model to prefer a LOCAL-only Worker for sensitive content; the answer is logged but never refuses a request. It comes back with the Worker choice, so it cannot serve as the `AUTO` check (which must narrow the candidates first), and under `EXTERNAL_ALLOWED` the Team has allowed other Workers |
-| Laya | **no** | Measured unfit for it (below) |
+| Laya (Java) | opt-in checker, **not Laya** | Rules for actual values (ID / phone / card numbers, e-mail, keys, `password:` assignments) plus a local model through Ollama (`gemma4:e4b`: 110 synthetic cases, 0 false negatives / 1 false positive there, one known miss on a tool result outside it - see its module README; not a measure of real accuracy). Requests with a tool result stay LOCAL by default (`tool-result-policy: LOCAL_ONLY`; `CLASSIFY` to judge them). Off by default. Laya itself is not used for it (below) |
+| Laya (Python) | **no** | Measured unfit for it (below); accepts a `sensitivity_checker` but ships none |
 | Jev | no | An external API that never receives the messages - asking would send the content out first |
 | Static | no | No model to judge with |
 
@@ -1047,23 +1051,25 @@ Laya tier → tier mapping + fallback → Load Score → selected Worker re-chec
   `sensitivity_checker` (Python `create_app` argument) that must run locally. A failure, a
   timeout, a missing or uncertain verdict counts as sensitive; the failure is logged
   (`event=sensitivity_check_failed`) with the exception type only, never the content.
-- **No Router ships a sensitivity checker** - Laya is not one ([above](#sensitive-data-detection)),
-  and choosing a model for it is a separate decision. The Laya Routers accept one; Static, Jev
-  and Spring AI have no hook for it. Until one is configured, **AUTO behaves exactly like
-  INTERNAL_ONLY**, and so does a request without `dataRoutingPolicy` (an older Console): such a
-  request is refused with `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has no
-  LOCAL-only Worker. The Laya Routers log a startup warning saying so.
+- **Only the Java Laya Router ships a sensitivity checker, off by default** (`router.sensitivity.enabled`; see its module README for
+  what it judges, the trust boundary and its limits). Laya itself is not one ([above](#sensitive-data-detection)). The Python Laya
+  Router accepts one but ships none; Static, Jev and Spring AI have no hook for it. Without a checker, **AUTO behaves exactly like
+  INTERNAL_ONLY**, and so does a request without `dataRoutingPolicy` (an older Console): such a request is refused with
+  `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has no LOCAL-only Worker. The Laya Routers log a startup warning saying so.
+  A checker's `NOT_SENSITIVE` is a best-effort judgment (it can be wrong); a failure is always treated as not judged. The Java Laya
+  checker keeps requests carrying a tool result LOCAL-only by default (`router.sensitivity.tool-result-policy: LOCAL_ONLY`).
 - **Response schema (`RoutingRequest.responseFormat`, `infra-node` `0.1.8`).** A `json_schema` request's schema - its name,
   description, property names, `enum` / `const` / `default` / `examples` values - is user data as much as the messages. Console
-  sends it only to a Router that declares `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (`infra.node.capabilities`), and only over an
-  OUTBOUND connection; to any other Router it sends no schema and, under `AUTO`, LOCAL-only candidates. **None of the Routers
-  in this repository declares it** - none ships a sensitivity checker, so `AUTO` already keeps every request LOCAL-only here.
-  Declare it only together with a checker that judges the schema as well as the messages (locally - never send the schema
-  to an external service to be judged).
+  sends it only to a Router that declares `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (`infra.node.capabilities`) - over OUTBOUND on its
+  current connection, over DIRECT together with `DIRECT_PROTOCOL_V2` on `POST /api/v2/route` only; to any other Router it sends no
+  schema and, under `AUTO`, LOCAL-only candidates. Declare it only together with a checker that judges the schema as well as the
+  messages (locally - never send the schema to an external service to be judged): the Java Laya Router does, with its checker on
+  (and refuses to start if it is declared while the checker is off). No other Router in this repository declares it.
 - **Since `0.1.9`** the SDK refuses a schema in an OUTBOUND Router that does not declare it (`UNSUPPORTED_RESPONSE_FORMAT`), and a
-  DIRECT Router gets the schema only on `POST /api/v2/route` and only when it also declares `DIRECT_PROTOCOL_V2`. None of these
-  Routers serves `/api/v2/route`, so Console keeps them LOCAL-only for `AUTO` schema requests and never sends them a schema.
-  A Router that adds a checker maps `/api/v2/route` to its route handler and calls `ResponseFormatGuard.check(request, capabilities)` first.
+  DIRECT Router gets the schema only on `POST /api/v2/route` and only when it also declares `DIRECT_PROTOCOL_V2`. The Java Laya
+  Router maps `/api/v2/route` (and `/api/v1/route`) to its route handler and calls `ResponseFormatGuard.check(request, capabilities)`
+  first; the other Routers serve no `/api/v2/route`, so Console keeps them LOCAL-only for `AUTO` schema requests and never sends them
+  a schema.
 - **Behavior change.** Before `dataRoutingPolicy`, a request without `privateData` could reach a
   Worker that is not LOCAL-only in every Router (Static and Laya with `external-penalty`, Jev and
   Spring AI by their own choice). Now that needs `EXTERNAL_ALLOWED`; a Team that relies on
@@ -1095,7 +1101,7 @@ contains the request content.
 |---|---|---|
 | `PRIVATE_DATA_NO_LOCAL_WORKER` | `privateData` is `true` but no eligible Worker is LOCAL-only (wins over the codes below) | all |
 | `INTERNAL_ONLY_NO_LOCAL_WORKER` | `dataRoutingPolicy` is `INTERNAL_ONLY` but no eligible Worker is LOCAL-only | all |
-| `SENSITIVE_DATA_NO_LOCAL_WORKER` | the Router judged the content sensitive but no eligible Worker is LOCAL-only | Laya, only with a configured `AUTO` sensitivity checker (none ships) |
+| `SENSITIVE_DATA_NO_LOCAL_WORKER` | the Router judged the content sensitive but no eligible Worker is LOCAL-only | Java Laya with its opt-in `AUTO` checker on (or any Laya Router given a checker) |
 | `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` | `dataRoutingPolicy` is `AUTO` (or missing), the content could not be judged not sensitive (no checker configured, a failure, an uncertain result), and no eligible Worker is LOCAL-only | all |
 
 DIRECT — `POST /api/v1/route` answers with Spring Boot's error shape plus `code`:
@@ -1845,7 +1851,7 @@ Start by adding the `infra-node` dependency to the Router project.
 
 ```gradle
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.9'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
 }
 ```
 

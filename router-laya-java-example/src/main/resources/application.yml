@@ -10,6 +10,26 @@ spring:
   application:
     name: infra-router-laya-java
 
+# DataRoutingPolicy AUTO sensitivity checker (opt-in). Unset / false: every AUTO request stays on LOCAL-only Workers, as before.
+# true: representative patterns of actual personal data / credentials (SENSITIVE), otherwise a local model through Ollama decides;
+# any failure (runtime down, timeout, malformed or cut-off answer, content longer than max-input-chars) is UNKNOWN -> LOCAL-only.
+# The request content is sent to ollama-url: loopback, or a host you list in trusted-hosts (a private IP is not trusted by itself).
+# To have Console send JSON schemas too, also declare under infra.node.capabilities:
+#   - ROUTING_RESPONSE_SCHEMA_SENSITIVITY   (fails startup while the checker is off)
+#   - DIRECT_PROTOCOL_V2                    (DIRECT only: Console sends schemas only to POST /api/v2/route)
+router.sensitivity:
+  enabled: ${ROUTER_SENSITIVITY_ENABLED:false}
+  ollama-url: ${ROUTER_SENSITIVITY_OLLAMA_URL:http://127.0.0.1:11434}
+  model: ${ROUTER_SENSITIVITY_MODEL:}
+  # trusted-hosts: [judge.internal]
+  # timeout: 10s
+  # num-ctx: 16384
+  # max-input-chars: 12000
+  # A request carrying a tool result (a TOOL message, also earlier in the history) that no pattern flags:
+  #   LOCAL_ONLY - UNKNOWN without asking the model -> LOCAL-only Workers (or SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER). Default.
+  #   CLASSIFY   - the model judges it. Known false negatives on tool output - read the module README first.
+  tool-result-policy: ${ROUTER_SENSITIVITY_TOOL_RESULT_POLICY:LOCAL_ONLY}
+
 
 router:
   laya:

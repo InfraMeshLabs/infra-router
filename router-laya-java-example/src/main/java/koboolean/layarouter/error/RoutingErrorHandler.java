@@ -36,6 +36,20 @@ public class RoutingErrorHandler {
         return ResponseEntity.status(e.getStatusCode()).body(body);
     }
 
+    // A request this Router refuses before routing (e.g. infra-node's ResponseFormatGuard: a schema without
+    // ROUTING_RESPONSE_SCHEMA_SENSITIVITY) - the same code OUTBOUND sends as ERROR. The reason never quotes the content.
+    @ExceptionHandler(com.inframesh.node.connection.NodeRequestException.class)
+    public ResponseEntity<Map<String, Object>> refusedByNode(com.inframesh.node.connection.NodeRequestException e, HttpServletRequest request) {
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("timestamp", OffsetDateTime.now().toString());
+        body.put("status", HttpStatus.UNPROCESSABLE_CONTENT.value());
+        body.put("error", HttpStatus.UNPROCESSABLE_CONTENT.getReasonPhrase());
+        body.put("code", e.getCode());
+        body.put("message", e.getMessage());
+        body.put("path", request.getRequestURI());
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT).body(body);
+    }
+
     // OUTBOUND reports the same case as infra-node's MALFORMED_PAYLOAD. The parser's own message
     // is not echoed: it may quote the request content.
     @ExceptionHandler(HttpMessageNotReadableException.class)

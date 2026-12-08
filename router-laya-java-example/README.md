@@ -58,14 +58,83 @@ fall back from.
 **Data routing policy.** Console sends the Team's `dataRoutingPolicy` (`AUTO` /
 `INTERNAL_ONLY` / `EXTERNAL_ALLOWED`, missing = `AUTO`). `privateData` and `INTERNAL_ONLY`
 restrict the candidates to LOCAL-only Workers; `EXTERNAL_ALLOWED` does not; `AUTO` restricts
-them unless a sensitivity checker judged the request not sensitive. This Router ships no checker
-(declare a `SensitivityChecker` bean to add one; it must run locally), so **AUTO - and a
-request without the field - currently behaves like INTERNAL_ONLY**, and a checker failure or an
-uncertain verdict does too. There is no fallback to an external Worker: no LOCAL-only Worker
-left → `422` with `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`,
-`SENSITIVE_DATA_NO_LOCAL_WORKER` or `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER`. Laya's tier and the
+them unless a sensitivity checker judged the request not sensitive. There is no fallback to an external Worker: no LOCAL-only
+Worker left → `422` with `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`, `SENSITIVE_DATA_NO_LOCAL_WORKER` or
+`SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER`. Laya's tier and the
 selection below are unchanged; they run on what is left. Policy code: `koboolean.layarouter.policy`. Needs infra-node `0.1.6` or later. See
 "Data routing policy" in the root README.
+
+**AUTO sensitivity checker (opt-in, `router.sensitivity.*`).** Off by default: every `AUTO` request (and one without the field) is
+`UNKNOWN` and stays on LOCAL-only Workers - **updating the Router never lets a request out on its own**. Turned on
+(`router.sensitivity.enabled: true`, `ollama-url`, `model`), it judges the whole user-data part of the request as one JSON document -
+messages and history, assistant tool calls with their arguments, tool results, tool definitions and parameter schemas, and the response
+format (name, description, schema, including `$defs`, `enum` / `const` / `default` / `examples` and custom keywords). Routing metadata
+(candidates, hints, identities) is not sent. A string that holds JSON - a tool result, string tool-call arguments - is judged both as
+written and decoded (`{"encoded": …, "decoded": …}`), so escaped text such as Python's default `json.dumps` output (`\uXXXX`) is read
+as the characters it stands for; this copy is for judging only, the Worker gets the request unchanged. JSON encoded more than 3 levels
+deep is not judged (`UNKNOWN`).
+
+1. Representative patterns of an **actual** value - Korean resident registration and mobile numbers, payment card numbers (Luhn),
+   (`010-…` and `+82 10 …`), personal e-mail addresses, private keys, common API key / token formats, `password: …`-style assignments - make the request
+   `SENSITIVE`; the model is not asked and cannot overrule it. A field named `ssn` or a question about password rules is not a value.
+2. **Tool results stay local by default** (`router.sensitivity.tool-result-policy`, `LOCAL_ONLY`). A request that carries a tool
+   result - a `TOOL` message, also one earlier in the history - and matched no pattern is `UNKNOWN` without asking the model: LOCAL-only
+   Workers, or the usual `422 SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has none. A pattern still makes it `SENSITIVE`.
+   Tool definitions, tool-call arguments, plain messages and schemas without a tool result are judged as before, and Session Affinity
+   never skips this (an EXTERNAL Worker is not bound under `AUTO`). `CLASSIFY` lets the model judge tool results too - choose it only
+   knowing that the model has missed personal data in tool output (below). Any other value fails startup.
+3. Otherwise a local model (through Ollama `/api/chat`, output constrained to `{"classification": "SENSITIVE" | "NOT_SENSITIVE" |
+   "UNKNOWN"}`, temperature 0, thinking off, no tools, no history) decides. The content goes as data between fixed tags after the
+   instructions.
+4. `UNKNOWN` - and so LOCAL-only - for: the judge runtime down or slow (`timeout`, default 10s, no retry), a redirect (not followed),
+   an unreadable answer or a value outside the three, an answer cut off, content longer than `max-input-chars` (default 12000 - never
+   cut to fit), or a prompt that may have been cut to the context window (`prompt_eval_count` at `num-ctx`). A judge outage never stops
+   routing; requests just stay local.
+
+Only an explicit `NOT_SENSITIVE` lets `DataRoutingGuard` offer non-LOCAL Workers - and only under `AUTO`: `privateData` and
+`INTERNAL_ONLY` keep their LOCAL-only rule, and the Worker still has to be eligible. **`NOT_SENSITIVE` is the model's best-effort
+judgment, not proof that nothing sensitive is there.** A wrong `NOT_SENSITIVE` (false negative) lets that request out; that is a different
+thing from the fail-closed handling of a failure. Constraining the output shape does not stop text inside the request from steering the
+model (prompt injection). The patterns cover representative formats only, and the model can miss data in plain messages, tool-call
+arguments and schemas as well. Teams whose data must never leave belong on `INTERNAL_ONLY` or `privateData`, whatever the checker says.
+
+- **Trust boundary.** The request content is sent to `ollama-url` only: loopback, or a host you list in `router.sensitivity.trusted-hosts`
+  (a private IP is not trusted for being private; other hosts fail startup). No proxy, no redirect. Nothing in a request changes it -
+  the endpoint is operator configuration, never request input. The check compares host **names**: `localhost` and a listed name are
+  resolved by DNS / the hosts file at connection time, so listing a name trusts whatever that name resolves to - keep the judge on
+  loopback or on a host whose name resolution you control. Do not point it at a shared or external service. Ollama itself does not log
+  prompts unless run with `OLLAMA_DEBUG`.
+- **Context window.** `max-input-chars` counts characters, not tokens. Measured with `gemma4:e4b`: about 0.2 tokens per character for
+  English prose, 0.5-0.8 for Korean / Japanese / Chinese / Arabic, JSON escapes and random strings, up to about 1.1-1.2 for long digit
+  runs and emoji, plus about 340 tokens of instructions - so the defaults (12000 chars, `num-ctx` 16384) leave room. Ollama 0.40.21 does
+  not cut an over-long chat prompt here: it refuses it (`400`), and close to the limit the answer is cut (`done_reason: length`); both
+  are `UNKNOWN`, as is a `prompt_eval_count` within 64 tokens of `num-ctx` (it was the full prompt size even when Ollama reused its
+  cache). Raise `max-input-chars` only together with `num-ctx`.
+- **Latency** (`gemma4:e4b`, Apple M3 Max, Ollama 0.40.21, one Router): pattern match ~2 ms; warm model judgment p50 329 ms / p95 337 ms
+  (30 requests); first judgment after the model was unloaded ~2.4 s (6.4 s on a fresh start earlier); 4 concurrent judgments ~1.2 s each
+  - Ollama ran them one at a time. A judgment longer than `timeout` is `UNKNOWN` (LOCAL), so under load requests stay local rather than
+  wait; keep Console's Router timeout above `timeout` (a Router timeout is `ROUTER_REQUEST_TIMEOUT`, not a judgment).
+- **Logs.** Only event types (`sensitivity_rule_match rule=<name>`, `sensitivity_judge_failed reason=<reason>`), never the content.
+- **Schemas from Console.** Declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (and, over DIRECT, `DIRECT_PROTOCOL_V2`) in
+  `infra.node.capabilities` together with the checker; declaring it with the checker off fails startup. `POST /api/v1/route` and
+  `/api/v2/route` both check the format first (infra-node `ResponseFormatGuard` - a schema without the declaration is `422
+  UNSUPPORTED_RESPONSE_FORMAT`) and then route with the same judgment; OUTBOUND is guarded by infra-node the same way.
+- **Checked against** a local Ollama 0.40.21 with `gemma4:e4b` on 110 synthetic cases (`src/test/resources/sensitivity-eval/cases.json`,
+  run by `OllamaSensitivityEvalTest` with `ROUTER_SENSITIVITY_EVAL_OLLAMA_URL`; kept apart from the cases used while changing the input
+  and the instructions): 71 sensitive, 28 not, 11 not judgeable. Two runs, same answers: 71 / 71 sensitive caught (0 false negatives,
+  16 by pattern), 27 / 28 not-sensitive passed (1 false positive: a sign-up schema with only field names such as `ssn`), 11 / 11 not
+  judgeable `UNKNOWN`, 10 / 10 prompt-injection cases (in user, system and assistant messages, tool arguments and results, schema
+  descriptions and custom keywords, a fake closing tag) still `SENSITIVE`. Before the encoded / decoded copy, 6 of 6 sensitive Korean
+  tool results escaped by `json.dumps` were missed. **This is a small synthetic set, not a measure of accuracy on real traffic.** One
+  known miss remains from the earlier smoke set: a tool result with only an unlabeled office address and a person's name, after a
+  generic `lookup` call, is judged `NOT_SENSITIVE` (the same text in a user message, or with field labels such as `customerName`, is
+  caught). That miss is why tool results default to `LOCAL_ONLY`, where it stays local; under `CLASSIFY` it is a known model limit
+  (sent through Console's OpenAI-compatible API the same text was judged `SENSITIVE` - the model's answer depends on the request's
+  shape, which is no fix). The 110 cases are judged with `CLASSIFY` - they measure rules + model; under the default `LOCAL_ONLY` the
+  21 cases with a tool result become `UNKNOWN` (13 sensitive, 8 not - a policy result, not a model false positive) and 19 instead of
+  27 cases may use EXTERNAL Workers. Choose and evaluate your own model and data before relying on it.
+- **Tested with** the real checker, Ollama and Console (DIRECT v1 / v2, OUTBOUND, a LangChain agent) - with Laya's tier model replaced
+  by a fixed tier in that test (no checkpoints on the test host). The checker together with the real Laya tier model is not verified.
 
 laya-java's `Router` picks the checkpoint per request, as the Python `laya.Router` does:
 `english` for English text, `multilingual` for everything else. Both are loaded at startup
