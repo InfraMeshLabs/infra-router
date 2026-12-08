@@ -14,6 +14,10 @@ import com.inframesh.node.dto.router.RoutingRequest;
  * to be judged - and should bound its own latency (throw on a timeout). Return
  * {@link SensitivityVerdict#NOT_SENSITIVE} only when confident; a thrown exception or a
  * {@code null} result counts as {@link SensitivityVerdict#UNKNOWN}.
+ * <p>
+ * {@code request.responseFormat()} (a JSON schema) is user data too. Console sends it only to a Router declaring
+ * {@code ROUTING_RESPONSE_SCHEMA_SENSITIVITY}; declare that only when this checker judges the schema (names, descriptions,
+ * property names, enum / const / default / examples values) as well as the messages.
  */
 @FunctionalInterface
 public interface SensitivityChecker {
