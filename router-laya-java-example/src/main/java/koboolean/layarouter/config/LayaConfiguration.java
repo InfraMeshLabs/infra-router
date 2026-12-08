@@ -1,5 +1,11 @@
 package koboolean.layarouter.config;
 
+import com.inframesh.node.enums.NodeCapability;
+import com.inframesh.node.properties.NodeProperties;
+import koboolean.layarouter.policy.HybridSensitivityChecker;
+import koboolean.layarouter.policy.OllamaSensitivityJudge;
+import koboolean.layarouter.policy.SensitivityProperties;
+
 import com.convaiinnovations.laya.Router;
 import koboolean.layarouter.laya.LayaTierClassifier;
 import koboolean.layarouter.policy.SensitivityChecker;
@@ -54,16 +60,31 @@ public class LayaConfiguration {
     }
 
     /**
-     * No sensitivity judge ships with this Router (Laya is not one - see {@link SensitivityChecker}),
-     * so DataRoutingPolicy AUTO fails closed to LOCAL-only Workers. Declare a
-     * {@link SensitivityChecker} bean to replace this.
+     * The AUTO sensitivity checker. Off by default ({@code router.sensitivity.enabled} unset): every AUTO request is UNKNOWN and
+     * stays on LOCAL-only Workers, as before - updating the Router never lets a request out on its own. On: rules + a local model
+     * ({@link HybridSensitivityChecker}); a judge runtime that is down only makes requests UNKNOWN, routing keeps working.
+     * <p>
+     * {@code ROUTING_RESPONSE_SCHEMA_SENSITIVITY} (in {@code infra.node.capabilities}) promises that the schema is judged too, so it
+     * fails startup without the checker. Declare a {@link SensitivityChecker} bean to replace this one.
      */
     @Bean
     @ConditionalOnMissingBean
-    public SensitivityChecker sensitivityChecker() {
-        log.warn("No SensitivityChecker is configured: requests with DataRoutingPolicy AUTO (or none) are routed "
-                + "to LOCAL-only workers only.");
-        return request -> SensitivityVerdict.UNKNOWN;
+    public SensitivityChecker sensitivityChecker(SensitivityProperties sensitivity, NodeProperties node) {
+        sensitivity.validate();
+        boolean declaresSchema = node.capabilities().contains(NodeCapability.ROUTING_RESPONSE_SCHEMA_SENSITIVITY);
+        if (!sensitivity.enabled()) {
+            if (declaresSchema) {
+                throw new IllegalStateException("infra.node.capabilities declares ROUTING_RESPONSE_SCHEMA_SENSITIVITY but "
+                        + "router.sensitivity.enabled is false - the schema would not be judged.");
+            }
+            log.warn("No SensitivityChecker is configured: requests with DataRoutingPolicy AUTO (or none) are routed "
+                    + "to LOCAL-only workers only.");
+            return request -> SensitivityVerdict.UNKNOWN;
+        }
+        log.info("AUTO sensitivity checker enabled: rules + local model {} (schema judged: {}).", sensitivity.model(), declaresSchema);
+        OllamaSensitivityJudge judge = new OllamaSensitivityJudge(sensitivity.ollamaUrl(), sensitivity.model(), sensitivity.timeout(),
+                sensitivity.numCtx());
+        return new HybridSensitivityChecker(judge::judge, sensitivity.maxInputChars());
     }
 
     private static String readResource(Resource resource) {

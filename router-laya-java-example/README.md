@@ -58,14 +58,48 @@ fall back from.
 **Data routing policy.** Console sends the Team's `dataRoutingPolicy` (`AUTO` /
 `INTERNAL_ONLY` / `EXTERNAL_ALLOWED`, missing = `AUTO`). `privateData` and `INTERNAL_ONLY`
 restrict the candidates to LOCAL-only Workers; `EXTERNAL_ALLOWED` does not; `AUTO` restricts
-them unless a sensitivity checker judged the request not sensitive. This Router ships no checker
-(declare a `SensitivityChecker` bean to add one; it must run locally), so **AUTO - and a
-request without the field - currently behaves like INTERNAL_ONLY**, and a checker failure or an
-uncertain verdict does too. There is no fallback to an external Worker: no LOCAL-only Worker
-left → `422` with `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`,
-`SENSITIVE_DATA_NO_LOCAL_WORKER` or `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER`. Laya's tier and the
+them unless a sensitivity checker judged the request not sensitive. There is no fallback to an external Worker: no LOCAL-only
+Worker left → `422` with `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`, `SENSITIVE_DATA_NO_LOCAL_WORKER` or
+`SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER`. Laya's tier and the
 selection below are unchanged; they run on what is left. Policy code: `koboolean.layarouter.policy`. Needs infra-node `0.1.6` or later. See
 "Data routing policy" in the root README.
+
+**AUTO sensitivity checker (opt-in, `router.sensitivity.*`).** Off by default: every `AUTO` request (and one without the field) is
+`UNKNOWN` and stays on LOCAL-only Workers - **updating the Router never lets a request out on its own**. Turned on
+(`router.sensitivity.enabled: true`, `ollama-url`, `model`), it judges the whole user-data part of the request as one JSON document -
+messages and history, assistant tool calls with their arguments, tool results, tool definitions and parameter schemas, and the response
+format (name, description, schema, including `$defs`, `enum` / `const` / `default` / `examples` and custom keywords). Routing metadata
+(candidates, hints, identities) is not sent.
+
+1. Representative patterns of an **actual** value - Korean resident registration and mobile numbers, payment card numbers (Luhn),
+   personal e-mail addresses, private keys, common API key / token formats, `password: …`-style assignments - make the request
+   `SENSITIVE`; the model is not asked and cannot overrule it. A field named `ssn` or a question about password rules is not a value.
+2. Otherwise a local model (through Ollama `/api/chat`, output constrained to `{"classification": "SENSITIVE" | "NOT_SENSITIVE" |
+   "UNKNOWN"}`, temperature 0, thinking off, no tools, no history) decides. The content goes as data between fixed tags after the
+   instructions.
+3. `UNKNOWN` - and so LOCAL-only - for: the judge runtime down or slow (`timeout`, default 10s, no retry), a redirect (not followed),
+   an unreadable answer or a value outside the three, an answer cut off, content longer than `max-input-chars` (default 12000 - never
+   cut to fit), or a prompt that may have been cut to the context window (`prompt_eval_count` at `num-ctx`). A judge outage never stops
+   routing; requests just stay local.
+
+Only an explicit `NOT_SENSITIVE` lets `DataRoutingGuard` offer non-LOCAL Workers - and only under `AUTO`: `privateData` and
+`INTERNAL_ONLY` keep their LOCAL-only rule, and the Worker still has to be eligible. **`NOT_SENSITIVE` is the model's best-effort
+judgment, not proof that nothing sensitive is there.** A wrong `NOT_SENSITIVE` (false negative) lets that request out; that is a different
+thing from the fail-closed handling of a failure. Constraining the output shape does not stop text inside the request from steering the
+model (prompt injection). The patterns cover representative formats only. Teams whose data must never leave belong on `INTERNAL_ONLY` or
+`privateData`, whatever the checker says.
+
+- **Trust boundary.** The request content is sent to `ollama-url` only: loopback, or a host you list in `router.sensitivity.trusted-hosts`
+  (a private IP is not trusted for being private; other hosts fail startup). No proxy, no redirect. Nothing in a request changes it.
+  Do not point it at a shared or external service. Ollama itself does not log prompts unless run with `OLLAMA_DEBUG`.
+- **Logs.** Only event types (`sensitivity_rule_match rule=<name>`, `sensitivity_judge_failed reason=<reason>`), never the content.
+- **Schemas from Console.** Declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (and, over DIRECT, `DIRECT_PROTOCOL_V2`) in
+  `infra.node.capabilities` together with the checker; declaring it with the checker off fails startup. `POST /api/v1/route` and
+  `/api/v2/route` both check the format first (infra-node `ResponseFormatGuard` - a schema without the declaration is `422
+  UNSUPPORTED_RESPONSE_FORMAT`) and then route with the same judgment; OUTBOUND is guarded by infra-node the same way.
+- **Checked against** a local Ollama 0.40.21 with `gemma4:e4b` on a small synthetic smoke set (11 cases + one over-window case) - not a
+  measure of accuracy. In that set one tool result carrying a person's name and street address was judged `NOT_SENSITIVE` (a false
+  negative). Choose and evaluate your own model before relying on it.
 
 laya-java's `Router` picks the checkpoint per request, as the Python `laya.Router` does:
 `english` for English text, `multilingual` for everything else. Both are loaded at startup
