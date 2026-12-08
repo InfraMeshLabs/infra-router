@@ -69,10 +69,13 @@ selection below are unchanged; they run on what is left. Policy code: `koboolean
 (`router.sensitivity.enabled: true`, `ollama-url`, `model`), it judges the whole user-data part of the request as one JSON document -
 messages and history, assistant tool calls with their arguments, tool results, tool definitions and parameter schemas, and the response
 format (name, description, schema, including `$defs`, `enum` / `const` / `default` / `examples` and custom keywords). Routing metadata
-(candidates, hints, identities) is not sent.
+(candidates, hints, identities) is not sent. A string that holds JSON - a tool result, string tool-call arguments - is judged both as
+written and decoded (`{"encoded": …, "decoded": …}`), so escaped text such as Python's default `json.dumps` output (`\uXXXX`) is read
+as the characters it stands for; this copy is for judging only, the Worker gets the request unchanged. JSON encoded more than 3 levels
+deep is not judged (`UNKNOWN`).
 
 1. Representative patterns of an **actual** value - Korean resident registration and mobile numbers, payment card numbers (Luhn),
-   personal e-mail addresses, private keys, common API key / token formats, `password: …`-style assignments - make the request
+   (`010-…` and `+82 10 …`), personal e-mail addresses, private keys, common API key / token formats, `password: …`-style assignments - make the request
    `SENSITIVE`; the model is not asked and cannot overrule it. A field named `ssn` or a question about password rules is not a value.
 2. Otherwise a local model (through Ollama `/api/chat`, output constrained to `{"classification": "SENSITIVE" | "NOT_SENSITIVE" |
    "UNKNOWN"}`, temperature 0, thinking off, no tools, no history) decides. The content goes as data between fixed tags after the
@@ -90,16 +93,36 @@ model (prompt injection). The patterns cover representative formats only. Teams 
 `privateData`, whatever the checker says.
 
 - **Trust boundary.** The request content is sent to `ollama-url` only: loopback, or a host you list in `router.sensitivity.trusted-hosts`
-  (a private IP is not trusted for being private; other hosts fail startup). No proxy, no redirect. Nothing in a request changes it.
-  Do not point it at a shared or external service. Ollama itself does not log prompts unless run with `OLLAMA_DEBUG`.
+  (a private IP is not trusted for being private; other hosts fail startup). No proxy, no redirect. Nothing in a request changes it -
+  the endpoint is operator configuration, never request input. The check compares host **names**: `localhost` and a listed name are
+  resolved by DNS / the hosts file at connection time, so listing a name trusts whatever that name resolves to - keep the judge on
+  loopback or on a host whose name resolution you control. Do not point it at a shared or external service. Ollama itself does not log
+  prompts unless run with `OLLAMA_DEBUG`.
+- **Context window.** `max-input-chars` counts characters, not tokens. Measured with `gemma4:e4b`: about 0.2 tokens per character for
+  English prose, 0.5-0.8 for Korean / Japanese / Chinese / Arabic, JSON escapes and random strings, up to about 1.1-1.2 for long digit
+  runs and emoji, plus about 340 tokens of instructions - so the defaults (12000 chars, `num-ctx` 16384) leave room. Ollama 0.40.21 does
+  not cut an over-long chat prompt here: it refuses it (`400`), and close to the limit the answer is cut (`done_reason: length`); both
+  are `UNKNOWN`, as is a `prompt_eval_count` within 64 tokens of `num-ctx` (it was the full prompt size even when Ollama reused its
+  cache). Raise `max-input-chars` only together with `num-ctx`.
+- **Latency** (`gemma4:e4b`, Apple M3 Max, Ollama 0.40.21, one Router): pattern match ~2 ms; warm model judgment p50 329 ms / p95 337 ms
+  (30 requests); first judgment after the model was unloaded ~2.4 s (6.4 s on a fresh start earlier); 4 concurrent judgments ~1.2 s each
+  - Ollama ran them one at a time. A judgment longer than `timeout` is `UNKNOWN` (LOCAL), so under load requests stay local rather than
+  wait; keep Console's Router timeout above `timeout` (a Router timeout is `ROUTER_REQUEST_TIMEOUT`, not a judgment).
 - **Logs.** Only event types (`sensitivity_rule_match rule=<name>`, `sensitivity_judge_failed reason=<reason>`), never the content.
 - **Schemas from Console.** Declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (and, over DIRECT, `DIRECT_PROTOCOL_V2`) in
   `infra.node.capabilities` together with the checker; declaring it with the checker off fails startup. `POST /api/v1/route` and
   `/api/v2/route` both check the format first (infra-node `ResponseFormatGuard` - a schema without the declaration is `422
   UNSUPPORTED_RESPONSE_FORMAT`) and then route with the same judgment; OUTBOUND is guarded by infra-node the same way.
-- **Checked against** a local Ollama 0.40.21 with `gemma4:e4b` on a small synthetic smoke set (11 cases + one over-window case) - not a
-  measure of accuracy. In that set one tool result carrying a person's name and street address was judged `NOT_SENSITIVE` (a false
-  negative). Choose and evaluate your own model before relying on it.
+- **Checked against** a local Ollama 0.40.21 with `gemma4:e4b` on 110 synthetic cases (`src/test/resources/sensitivity-eval/cases.json`,
+  run by `OllamaSensitivityEvalTest` with `ROUTER_SENSITIVITY_EVAL_OLLAMA_URL`; kept apart from the cases used while changing the input
+  and the instructions): 71 sensitive, 28 not, 11 not judgeable. Two runs, same answers: 71 / 71 sensitive caught (0 false negatives,
+  16 by pattern), 27 / 28 not-sensitive passed (1 false positive: a sign-up schema with only field names such as `ssn`), 11 / 11 not
+  judgeable `UNKNOWN`, 10 / 10 prompt-injection cases (in user, system and assistant messages, tool arguments and results, schema
+  descriptions and custom keywords, a fake closing tag) still `SENSITIVE`. Before the encoded / decoded copy, 6 of 6 sensitive Korean
+  tool results escaped by `json.dumps` were missed. **This is a small synthetic set, not a measure of accuracy on real traffic.** One
+  known miss remains from the earlier smoke set: a tool result with only an unlabeled office address and a person's name, after a
+  generic `lookup` call, is judged `NOT_SENSITIVE` (the same text in a user message, or with field labels such as `customerName`, is
+  caught). Choose and evaluate your own model and data before relying on it.
 
 laya-java's `Router` picks the checkpoint per request, as the Python `laya.Router` does:
 `english` for English text, `multilingual` for everything else. Both are loaded at startup

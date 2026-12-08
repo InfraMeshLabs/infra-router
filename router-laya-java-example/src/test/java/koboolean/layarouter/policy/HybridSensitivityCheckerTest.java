@@ -51,6 +51,7 @@ class HybridSensitivityCheckerTest {
             "제 주민등록번호는 900101-1234567 입니다",
             "resident id 9001012234567",
             "연락처 010-1234-5678로 주세요",
+            "text +82 10 5532 1907 when ready",
             "mail me at kim.minsu@corp-mail.co.kr",
             "card 4111 1111 1111 1111 exp 12/29",
             "-----BEGIN RSA PRIVATE KEY----- MIIE...",
@@ -153,5 +154,47 @@ class HybridSensitivityCheckerTest {
         String content = SensitivityInput.of(new RoutingRequest("session-secret-id", List.of(ChatMessage.user("hi")), null, null, null, null,
                 List.of(), java.util.UUID.fromString("00000000-0000-0000-0000-0000000000aa"), null, null, null));
         assertThat(content).doesNotContain("session-secret-id").doesNotContain("0000000000aa").contains("\"messages\"");
+    }
+
+    // --- encoded JSON strings (tool results, string arguments) ----------------------------------------
+
+    private static RoutingRequest toolResult(String result) {
+        return request(List.of(ChatMessage.user("look it up"), ChatMessage.assistant(null, List.of(new ToolCall("c1", "lookup", json("{}")))),
+                ChatMessage.toolResult("c1", result)), null, null);
+    }
+
+    @Test
+    void escapedToolResultsAreDecodedForTheRulesAndTheModel() {
+        // Python json.dumps default: non-ASCII as \\uXXXX. 비밀번호=… is only visible once decoded.
+        String asciiEscaped = "{\"\\ube44\\ubc00\\ubc88\\ud638\": \"qwer1234\"}";
+        assertThat(SensitivePatterns.firstMatch(SensitivityInput.of(toolResult(asciiEscaped)))).contains("credential-assignment");
+
+        String plain = "{\"\\uc774\\ub984\": \"\\uc11c\\uc9c0\\uc6b0\", \"n\": [1, {\"x\": \"y\"}]}";
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000).check(toolResult(plain))).isEqualTo(SensitivityVerdict.NOT_SENSITIVE);
+        JsonNode sent = json(judged.get(0)).at("/messages/2/content");
+        assertThat(sent.path("encoded").asString()).as("verbatim original kept").isEqualTo(plain);
+        assertThat(sent.at("/decoded/이름").asString()).isEqualTo("서지우");
+    }
+
+    @Test
+    void stringArgumentsAndJsonInsideJsonAreDecodedToo() {
+        JsonNode stringArguments = JSON.getNodeFactory().stringNode("{\"phone\":\"010 2345 6789\",\"inner\":\"{\\\"pw\\\":\\\"x\\\"}\"}");
+        RoutingRequest request = request(List.of(ChatMessage.user("call"), ChatMessage.assistant(null, List.of(new ToolCall("c1", "dial", stringArguments)))), null, null);
+        JsonNode arguments = json(SensitivityInput.of(request)).at("/messages/1/toolCalls/0/arguments");
+        assertThat(arguments.at("/decoded/inner/decoded/pw").asString()).isEqualTo("x");
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000).check(request)).isEqualTo(SensitivityVerdict.SENSITIVE);
+    }
+
+    @Test
+    void textThatIsNotJsonStaysAsItIsAndTooDeepEncodingIsUnknown() {
+        assertThat(json(SensitivityInput.of(toolResult("{not json} [1,"))).at("/messages/2/content").asString()).isEqualTo("{not json} [1,");
+
+        String nested = "{\"v\":1}";
+        for (int i = 0; i < SensitivityInput.MAX_DEPTH; i++) {
+            nested = JSON.writeValueAsString(java.util.Map.of("v", nested));
+        }
+        assertThat(SensitivityInput.of(toolResult(nested))).as("deeper than MAX_DEPTH").isNull();
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000).check(toolResult(nested))).isEqualTo(SensitivityVerdict.UNKNOWN);
+        assertThat(judged).isEmpty();
     }
 }

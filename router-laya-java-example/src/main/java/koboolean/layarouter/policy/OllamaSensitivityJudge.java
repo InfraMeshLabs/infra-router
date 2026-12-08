@@ -50,6 +50,8 @@ public class OllamaSensitivityJudge {
             - confidential business information (internal project or customer names, unreleased figures, internal systems).
             Answer NOT_SENSITIVE only when there is clearly none: general questions, public knowledge, or a topic or field name that only
             says what kind of data is meant (for example a property named "email" or a question about password rules) without an actual value.
+            A string that holds JSON is shown twice, as "encoded" (verbatim) and "decoded" (the same data parsed); judge the decoded data.
+            Tool results are judged like any message: a value returned by a tool is as sensitive as the same value typed by the user.
             Answer UNKNOWN when you cannot decide.
             """.formatted(OPEN, CLOSE);
 

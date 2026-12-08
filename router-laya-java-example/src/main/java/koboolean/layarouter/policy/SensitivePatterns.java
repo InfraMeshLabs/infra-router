@@ -20,7 +20,8 @@ public final class SensitivePatterns {
     private static final List<Rule> RULES = List.of(
             // Korean resident registration number: YYMMDD-GNNNNNN (hyphen optional, also as a bare JSON number).
             new Rule("kr-resident-registration-number", Pattern.compile("(?<!\\d)\\d{2}(0[1-9]|1[0-2])(0[1-9]|[12]\\d|3[01])-?[1-4]\\d{6}(?!\\d)")),
-            new Rule("kr-mobile-number", Pattern.compile("(?<!\\d)01[016789][- .]?\\d{3,4}[- .]?\\d{4}(?!\\d)")),
+            // Korean mobile number, domestic (010-…) or international (+82 10 …).
+            new Rule("kr-mobile-number", Pattern.compile("(?<![\\d+])(?:\\+82[- .]?|0)1[016789][- .]?\\d{3,4}[- .]?\\d{4}(?!\\d)")),
             new Rule("private-key", Pattern.compile("-----BEGIN [A-Z ]*PRIVATE KEY-----")),
             new Rule("aws-access-key", Pattern.compile("(?<![A-Z0-9])(AKIA|ASIA)[0-9A-Z]{16}(?![A-Z0-9])")),
             new Rule("github-token", Pattern.compile("(?<![A-Za-z0-9])(gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,})")),
