@@ -25,6 +25,10 @@ router.sensitivity:
   # timeout: 10s
   # num-ctx: 16384
   # max-input-chars: 12000
+  # A request carrying a tool result (a TOOL message, also earlier in the history) that no pattern flags:
+  #   LOCAL_ONLY - UNKNOWN without asking the model -> LOCAL-only Workers (or SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER). Default.
+  #   CLASSIFY   - the model judges it. Known false negatives on tool output - read the module README first.
+  tool-result-policy: ${ROUTER_SENSITIVITY_TOOL_RESULT_POLICY:LOCAL_ONLY}
 
 
 router:

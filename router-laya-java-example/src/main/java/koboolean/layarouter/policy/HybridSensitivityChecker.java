@@ -1,6 +1,7 @@
 package koboolean.layarouter.policy;
 
 import com.inframesh.node.dto.router.RoutingRequest;
+import com.inframesh.node.enums.ChatRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -14,6 +15,9 @@ import java.util.function.Function;
  *     <li>Nothing to judge (no content) - UNKNOWN.</li>
  *     <li>A representative pattern of actual personal data or a credential ({@link SensitivePatterns}) - SENSITIVE, the model is not
  *     asked and cannot overrule it.</li>
+ *     <li>A tool result anywhere in the messages (a {@code TOOL} message, also earlier in the history) under
+ *     {@link SensitivityProperties.ToolResultPolicy#LOCAL_ONLY} - UNKNOWN, the model is not asked: the model was seen to miss personal
+ *     data in tool output. Tool definitions and tool-call arguments alone are judged as usual.</li>
  *     <li>Content longer than {@code max-input-chars} - UNKNOWN (never cut to fit).</li>
  *     <li>Otherwise the local model decides ({@link OllamaSensitivityJudge}); any failure is UNKNOWN.</li>
  * </ol>
@@ -27,10 +31,13 @@ public class HybridSensitivityChecker implements SensitivityChecker {
 
     private final Function<String, SensitivityVerdict> judge;
     private final int maxInputChars;
+    private final SensitivityProperties.ToolResultPolicy toolResultPolicy;
 
-    public HybridSensitivityChecker(Function<String, SensitivityVerdict> judge, int maxInputChars) {
+    public HybridSensitivityChecker(Function<String, SensitivityVerdict> judge, int maxInputChars,
+                                    SensitivityProperties.ToolResultPolicy toolResultPolicy) {
         this.judge = judge;
         this.maxInputChars = maxInputChars;
+        this.toolResultPolicy = toolResultPolicy;
     }
 
     @Override
@@ -43,6 +50,11 @@ public class HybridSensitivityChecker implements SensitivityChecker {
         if (rule.isPresent()) {
             log.info("event=sensitivity_rule_match rule={}", rule.get());
             return SensitivityVerdict.SENSITIVE;
+        }
+        if (toolResultPolicy == SensitivityProperties.ToolResultPolicy.LOCAL_ONLY
+                && request.messages().stream().anyMatch(message -> message != null && message.role() == ChatRole.TOOL)) {
+            log.info("event=sensitivity_tool_result_local_only");
+            return SensitivityVerdict.UNKNOWN;
         }
         if (content.length() > maxInputChars) {
             log.warn("event=sensitivity_judge_skipped reason=input_too_long length={} max={}", content.length(), maxInputChars);

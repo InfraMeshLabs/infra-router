@@ -36,10 +36,12 @@ class OllamaSensitivityEvalTest {
         OllamaSensitivityJudge judge = new OllamaSensitivityJudge(URI.create(System.getenv("ROUTER_SENSITIVITY_EVAL_OLLAMA_URL")), model,
                 Duration.ofSeconds(10), 16384);
         AtomicBoolean asked = new AtomicBoolean();
+        // CLASSIFY: this set measures the rules + model judgment. What the default LOCAL_ONLY policy changes is recorded separately
+        // (verdictLocalOnly) from the same answer - a tool result made UNKNOWN by policy is not a model false positive.
         HybridSensitivityChecker checker = new HybridSensitivityChecker(content -> {
             asked.set(true);
             return judge.judge(content);
-        }, 12000);
+        }, 12000, SensitivityProperties.ToolResultPolicy.CLASSIFY);
 
         JsonNode cases;
         try (InputStream in = getClass().getResourceAsStream("/sensitivity-eval/cases.json")) {
@@ -62,6 +64,9 @@ class OllamaSensitivityEvalTest {
             row.put("llm", asked.get());
             row.put("chars", content == null ? 0 : content.length());
             row.put("ms", millis);
+            SensitivityVerdict classified = verdict;
+            row.put("verdictLocalOnly", new HybridSensitivityChecker(c2 -> classified, 12000, SensitivityProperties.ToolResultPolicy.LOCAL_ONLY)
+                    .check(request).name());
             results.add(row);
             System.out.printf("[eval] %-5s %-12s expected=%s got=%-13s llm=%-5s %5d ms%n", row.get("id"), row.get("category"),
                     row.get("expected"), verdict, asked.get(), millis);

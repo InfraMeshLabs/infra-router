@@ -81,10 +81,11 @@ public class LayaConfiguration {
                     + "to LOCAL-only workers only.");
             return request -> SensitivityVerdict.UNKNOWN;
         }
-        log.info("AUTO sensitivity checker enabled: rules + local model {} (schema judged: {}).", sensitivity.model(), declaresSchema);
+        log.info("AUTO sensitivity checker enabled: rules + local model {} (schema judged: {}, tool results: {}).", sensitivity.model(),
+                declaresSchema, sensitivity.toolResultPolicy());
         OllamaSensitivityJudge judge = new OllamaSensitivityJudge(sensitivity.ollamaUrl(), sensitivity.model(), sensitivity.timeout(),
                 sensitivity.numCtx());
-        return new HybridSensitivityChecker(judge::judge, sensitivity.maxInputChars());
+        return new HybridSensitivityChecker(judge::judge, sensitivity.maxInputChars(), sensitivity.toolResultPolicy());
     }
 
     private static String readResource(Resource resource) {

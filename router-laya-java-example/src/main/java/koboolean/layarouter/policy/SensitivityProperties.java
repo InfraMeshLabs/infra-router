@@ -21,6 +21,9 @@ import java.util.Set;
  * @param timeout       for one judge call; a timeout is UNKNOWN. Default 10s. No retry.
  * @param numCtx        context window asked of the runtime (Ollama {@code num_ctx}). Default 16384.
  * @param maxInputChars longest request content judged; longer content is UNKNOWN (never cut). Default 12000.
+ * @param toolResultPolicy what a request carrying a tool result (a {@code TOOL} message, also earlier in the history) gets when no
+ *                      pattern matches: {@link ToolResultPolicy#LOCAL_ONLY} (default) UNKNOWN without asking the model, or
+ *                      {@link ToolResultPolicy#CLASSIFY} the model's judgment. An unknown value fails startup (binding).
  */
 @ConfigurationProperties(prefix = "router.sensitivity")
 public record SensitivityProperties(
@@ -30,8 +33,17 @@ public record SensitivityProperties(
         String model,
         Duration timeout,
         Integer numCtx,
-        Integer maxInputChars
+        Integer maxInputChars,
+        ToolResultPolicy toolResultPolicy
 ) {
+
+    /** How a request with a tool result is judged when no pattern matched it. */
+    public enum ToolResultPolicy {
+        /** UNKNOWN - so LOCAL-only Workers, or SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER. The model is not asked. */
+        LOCAL_ONLY,
+        /** The local model judges it like any other content (known false negatives - see the module README). */
+        CLASSIFY
+    }
 
     private static final Set<String> LOOPBACK = Set.of("localhost", "127.0.0.1", "::1", "[::1]");
 
@@ -40,6 +52,7 @@ public record SensitivityProperties(
         timeout = timeout == null ? Duration.ofSeconds(10) : timeout;
         numCtx = numCtx == null ? 16384 : numCtx;
         maxInputChars = maxInputChars == null ? 12000 : maxInputChars;
+        toolResultPolicy = toolResultPolicy == null ? ToolResultPolicy.LOCAL_ONLY : toolResultPolicy;
     }
 
     /** Fails startup on a judge endpoint the operator has not explicitly trusted, or on missing settings. */

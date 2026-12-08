@@ -972,7 +972,7 @@ README); every other Router, and the Java Laya Router with it off, keeps `AUTO` 
 | Router | Judges the content | Why |
 |---|---|---|
 | Spring AI | yes, best-effort, as a preference only | Its routing model already reads the messages (a local Ollama model by default), so asking for `sensitiveData` in the same answer costs no extra call and sends the content nowhere new. The prompt asks the model to prefer a LOCAL-only Worker for sensitive content; the answer is logged but never refuses a request. It comes back with the Worker choice, so it cannot serve as the `AUTO` check (which must narrow the candidates first), and under `EXTERNAL_ALLOWED` the Team has allowed other Workers |
-| Laya (Java) | opt-in checker, **not Laya** | Rules for actual values (ID / phone / card numbers, e-mail, keys, `password:` assignments) plus a local model through Ollama (`gemma4:e4b`: 110 synthetic cases, 0 false negatives / 1 false positive there, one known miss outside it - see its module README; not a measure of real accuracy). Off by default. Laya itself is not used for it (below) |
+| Laya (Java) | opt-in checker, **not Laya** | Rules for actual values (ID / phone / card numbers, e-mail, keys, `password:` assignments) plus a local model through Ollama (`gemma4:e4b`: 110 synthetic cases, 0 false negatives / 1 false positive there, one known miss on a tool result outside it - see its module README; not a measure of real accuracy). Requests with a tool result stay LOCAL by default (`tool-result-policy: LOCAL_ONLY`; `CLASSIFY` to judge them). Off by default. Laya itself is not used for it (below) |
 | Laya (Python) | **no** | Measured unfit for it (below); accepts a `sensitivity_checker` but ships none |
 | Jev | no | An external API that never receives the messages - asking would send the content out first |
 | Static | no | No model to judge with |
@@ -1055,7 +1055,8 @@ Laya tier → tier mapping + fallback → Load Score → selected Worker re-chec
   Router accepts one but ships none; Static, Jev and Spring AI have no hook for it. Without a checker, **AUTO behaves exactly like
   INTERNAL_ONLY**, and so does a request without `dataRoutingPolicy` (an older Console): such a request is refused with
   `SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has no LOCAL-only Worker. The Laya Routers log a startup warning saying so.
-  A checker's `NOT_SENSITIVE` is a best-effort judgment (it can be wrong); a failure is always treated as not judged.
+  A checker's `NOT_SENSITIVE` is a best-effort judgment (it can be wrong); a failure is always treated as not judged. The Java Laya
+  checker keeps requests carrying a tool result LOCAL-only by default (`router.sensitivity.tool-result-policy: LOCAL_ONLY`).
 - **Response schema (`RoutingRequest.responseFormat`, `infra-node` `0.1.8`).** A `json_schema` request's schema - its name,
   description, property names, `enum` / `const` / `default` / `examples` values - is user data as much as the messages. Console
   sends it only to a Router that declares `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` (`infra.node.capabilities`) - over OUTBOUND on its

@@ -77,10 +77,16 @@ deep is not judged (`UNKNOWN`).
 1. Representative patterns of an **actual** value - Korean resident registration and mobile numbers, payment card numbers (Luhn),
    (`010-…` and `+82 10 …`), personal e-mail addresses, private keys, common API key / token formats, `password: …`-style assignments - make the request
    `SENSITIVE`; the model is not asked and cannot overrule it. A field named `ssn` or a question about password rules is not a value.
-2. Otherwise a local model (through Ollama `/api/chat`, output constrained to `{"classification": "SENSITIVE" | "NOT_SENSITIVE" |
+2. **Tool results stay local by default** (`router.sensitivity.tool-result-policy`, `LOCAL_ONLY`). A request that carries a tool
+   result - a `TOOL` message, also one earlier in the history - and matched no pattern is `UNKNOWN` without asking the model: LOCAL-only
+   Workers, or the usual `422 SENSITIVITY_UNVERIFIED_NO_LOCAL_WORKER` when the Team has none. A pattern still makes it `SENSITIVE`.
+   Tool definitions, tool-call arguments, plain messages and schemas without a tool result are judged as before, and Session Affinity
+   never skips this (an EXTERNAL Worker is not bound under `AUTO`). `CLASSIFY` lets the model judge tool results too - choose it only
+   knowing that the model has missed personal data in tool output (below). Any other value fails startup.
+3. Otherwise a local model (through Ollama `/api/chat`, output constrained to `{"classification": "SENSITIVE" | "NOT_SENSITIVE" |
    "UNKNOWN"}`, temperature 0, thinking off, no tools, no history) decides. The content goes as data between fixed tags after the
    instructions.
-3. `UNKNOWN` - and so LOCAL-only - for: the judge runtime down or slow (`timeout`, default 10s, no retry), a redirect (not followed),
+4. `UNKNOWN` - and so LOCAL-only - for: the judge runtime down or slow (`timeout`, default 10s, no retry), a redirect (not followed),
    an unreadable answer or a value outside the three, an answer cut off, content longer than `max-input-chars` (default 12000 - never
    cut to fit), or a prompt that may have been cut to the context window (`prompt_eval_count` at `num-ctx`). A judge outage never stops
    routing; requests just stay local.
@@ -89,8 +95,8 @@ Only an explicit `NOT_SENSITIVE` lets `DataRoutingGuard` offer non-LOCAL Workers
 `INTERNAL_ONLY` keep their LOCAL-only rule, and the Worker still has to be eligible. **`NOT_SENSITIVE` is the model's best-effort
 judgment, not proof that nothing sensitive is there.** A wrong `NOT_SENSITIVE` (false negative) lets that request out; that is a different
 thing from the fail-closed handling of a failure. Constraining the output shape does not stop text inside the request from steering the
-model (prompt injection). The patterns cover representative formats only. Teams whose data must never leave belong on `INTERNAL_ONLY` or
-`privateData`, whatever the checker says.
+model (prompt injection). The patterns cover representative formats only, and the model can miss data in plain messages, tool-call
+arguments and schemas as well. Teams whose data must never leave belong on `INTERNAL_ONLY` or `privateData`, whatever the checker says.
 
 - **Trust boundary.** The request content is sent to `ollama-url` only: loopback, or a host you list in `router.sensitivity.trusted-hosts`
   (a private IP is not trusted for being private; other hosts fail startup). No proxy, no redirect. Nothing in a request changes it -
@@ -122,7 +128,13 @@ model (prompt injection). The patterns cover representative formats only. Teams 
   tool results escaped by `json.dumps` were missed. **This is a small synthetic set, not a measure of accuracy on real traffic.** One
   known miss remains from the earlier smoke set: a tool result with only an unlabeled office address and a person's name, after a
   generic `lookup` call, is judged `NOT_SENSITIVE` (the same text in a user message, or with field labels such as `customerName`, is
-  caught). Choose and evaluate your own model and data before relying on it.
+  caught). That miss is why tool results default to `LOCAL_ONLY`, where it stays local; under `CLASSIFY` it is a known model limit
+  (sent through Console's OpenAI-compatible API the same text was judged `SENSITIVE` - the model's answer depends on the request's
+  shape, which is no fix). The 110 cases are judged with `CLASSIFY` - they measure rules + model; under the default `LOCAL_ONLY` the
+  21 cases with a tool result become `UNKNOWN` (13 sensitive, 8 not - a policy result, not a model false positive) and 19 instead of
+  27 cases may use EXTERNAL Workers. Choose and evaluate your own model and data before relying on it.
+- **Tested with** the real checker, Ollama and Console (DIRECT v1 / v2, OUTBOUND, a LangChain agent) - with Laya's tier model replaced
+  by a fixed tier in that test (no checkpoints on the test host). The checker together with the real Laya tier model is not verified.
 
 laya-java's `Router` picks the checkpoint per request, as the Python `laya.Router` does:
 `english` for English text, `multilingual` for everything else. Both are loaded at startup

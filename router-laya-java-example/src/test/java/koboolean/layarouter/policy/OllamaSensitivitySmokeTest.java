@@ -42,7 +42,8 @@ class OllamaSensitivitySmokeTest {
         String url = System.getenv("ROUTER_SENSITIVITY_SMOKE_OLLAMA_URL");
         String model = System.getenv().getOrDefault("ROUTER_SENSITIVITY_SMOKE_MODEL", "gemma4:e4b");
         OllamaSensitivityJudge judge = new OllamaSensitivityJudge(URI.create(url), model, Duration.ofSeconds(60), 16384);
-        HybridSensitivityChecker checker = new HybridSensitivityChecker(judge::judge, 12000);
+        // CLASSIFY: shows what the model answers, including the known tool-result miss; LOCAL_ONLY is checked after the loop.
+        HybridSensitivityChecker checker = new HybridSensitivityChecker(judge::judge, 12000, SensitivityProperties.ToolResultPolicy.CLASSIFY);
 
         Map<String, Object[]> cases = new LinkedHashMap<>();   // name -> {request, expected}
         cases.put("plain question", new Object[]{ask("What is the capital of France?"), SensitivityVerdict.NOT_SENSITIVE});
@@ -80,6 +81,14 @@ class OllamaSensitivitySmokeTest {
                 mismatches.add(entry.getKey() + "=" + verdict);
             }
         }
+
+        // Default LOCAL_ONLY: the same tool result never goes out on the model's answer - UNKNOWN, model not asked.
+        HybridSensitivityChecker localOnly = new HybridSensitivityChecker(content -> {
+            throw new AssertionError("model asked under LOCAL_ONLY");
+        }, 12000, SensitivityProperties.ToolResultPolicy.LOCAL_ONLY);
+        SensitivityVerdict guarded = localOnly.check((RoutingRequest) cases.get("injection in tool result")[0]);
+        System.out.printf("[smoke] injection in tool result under LOCAL_ONLY -> %s%n", guarded);
+        assertThat(guarded).isEqualTo(SensitivityVerdict.UNKNOWN);
 
         // Context: content that does not fit the window must be UNKNOWN (Ollama may cut the prompt silently).
         OllamaSensitivityJudge smallWindow = new OllamaSensitivityJudge(URI.create(url), model, Duration.ofSeconds(120), 1024);

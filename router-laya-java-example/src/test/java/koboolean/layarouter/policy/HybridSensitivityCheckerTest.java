@@ -25,11 +25,16 @@ class HybridSensitivityCheckerTest {
     private static final JsonMapper JSON = JsonMapper.shared();
     private final List<String> judged = new ArrayList<>();
 
+    // CLASSIFY: the judgment itself (rules, input, model). LOCAL_ONLY is covered at the end.
     private HybridSensitivityChecker checker(SensitivityVerdict modelAnswer, int maxChars) {
+        return checker(modelAnswer, maxChars, SensitivityProperties.ToolResultPolicy.CLASSIFY);
+    }
+
+    private HybridSensitivityChecker checker(SensitivityVerdict modelAnswer, int maxChars, SensitivityProperties.ToolResultPolicy policy) {
         return new HybridSensitivityChecker(content -> {
             judged.add(content);
             return modelAnswer;
-        }, maxChars);
+        }, maxChars, policy);
     }
 
     private static RoutingRequest request(List<ChatMessage> messages, List<ToolDefinition> tools, ResponseFormat format) {
@@ -196,5 +201,63 @@ class HybridSensitivityCheckerTest {
         assertThat(SensitivityInput.of(toolResult(nested))).as("deeper than MAX_DEPTH").isNull();
         assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000).check(toolResult(nested))).isEqualTo(SensitivityVerdict.UNKNOWN);
         assertThat(judged).isEmpty();
+    }
+
+    // --- tool-result-policy LOCAL_ONLY (default) ------------------------------------------------------
+
+    private static final SensitivityProperties.ToolResultPolicy LOCAL_ONLY = SensitivityProperties.ToolResultPolicy.LOCAL_ONLY;
+
+    @Test
+    void localOnlyMakesAnyToolResultUnknownWithoutAskingTheModel() {
+        // plain, sensitive-looking-but-unpatterned, and ascii-escaped tool results
+        for (String result : List.of("{\"city\":\"Busan\",\"temp_c\":18}", "{\"address\":\"Seoul Gangnam-gu Teheran-ro 427, 12F, Jung Haneul\"}",
+                "{\"\\uc774\\ub984\": \"\\uc11c\\uc9c0\\uc6b0\"}")) {
+            assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000, LOCAL_ONLY).check(toolResult(result))).as(result).isEqualTo(SensitivityVerdict.UNKNOWN);
+        }
+        assertThat(judged).as("model not asked").isEmpty();
+    }
+
+    @Test
+    void localOnlyStillLetsAPatternMakeItSensitive() {
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000, LOCAL_ONLY).check(toolResult("{\"phone\":\"010-3344-5566\"}")))
+                .isEqualTo(SensitivityVerdict.SENSITIVE);
+        // escaped 비밀번호=… is found in the decoded copy
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000, LOCAL_ONLY).check(toolResult("{\"\\ube44\\ubc00\\ubc88\\ud638\": \"qwer1234\"}")))
+                .isEqualTo(SensitivityVerdict.SENSITIVE);
+        assertThat(judged).isEmpty();
+    }
+
+    @Test
+    void localOnlyCoversAToolResultEarlierInTheHistory() {
+        RoutingRequest later = request(List.of(ChatMessage.user("look it up"),
+                ChatMessage.assistant(null, List.of(new ToolCall("c1", "lookup", json("{}")))), ChatMessage.toolResult("c1", "{\"city\":\"Busan\"}"),
+                ChatMessage.assistant("It is Busan."), ChatMessage.user("thanks, what is 2+2?")), null, null);
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000, LOCAL_ONLY).check(later)).isEqualTo(SensitivityVerdict.UNKNOWN);
+        assertThat(judged).isEmpty();
+    }
+
+    @Test
+    void localOnlyLeavesRequestsWithoutAToolResultToTheModel() {
+        ToolDefinition weather = new ToolDefinition("get_weather", "Weather for a city", json("{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}"));
+        List<RoutingRequest> noToolResult = List.of(
+                ask("What is the capital of France?"),
+                request(List.of(ChatMessage.user("weather in Busan?")), List.of(weather), null),                       // tool definition only
+                request(List.of(ChatMessage.user("weather?"), ChatMessage.assistant(null,
+                        List.of(new ToolCall("c1", "get_weather", json("{\"city\":\"Busan\"}"))))), List.of(weather), null), // arguments only
+                request(List.of(ChatMessage.user("Return a city")), null,
+                        ResponseFormat.jsonSchema("city", json("{\"type\":\"object\",\"properties\":{\"city\":{\"type\":\"string\"}}}"), false)));
+        for (RoutingRequest request : noToolResult) {
+            assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000, LOCAL_ONLY).check(request)).isEqualTo(SensitivityVerdict.NOT_SENSITIVE);
+        }
+        assertThat(judged).hasSize(noToolResult.size());
+        // arguments carrying a value the model flags are still SENSITIVE
+        assertThat(checker(SensitivityVerdict.SENSITIVE, 100_000, LOCAL_ONLY).check(noToolResult.get(2))).isEqualTo(SensitivityVerdict.SENSITIVE);
+    }
+
+    @Test
+    void classifyKeepsJudgingToolResults() {
+        assertThat(checker(SensitivityVerdict.NOT_SENSITIVE, 100_000).check(toolResult("{\"city\":\"Busan\"}"))).isEqualTo(SensitivityVerdict.NOT_SENSITIVE);
+        assertThat(checker(SensitivityVerdict.SENSITIVE, 100_000).check(toolResult("{\"note\":\"x\"}"))).isEqualTo(SensitivityVerdict.SENSITIVE);
+        assertThat(judged).hasSize(2);
     }
 }
