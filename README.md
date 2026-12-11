@@ -304,7 +304,8 @@ question — on Spring Boot, with [laya-java](https://github.com/NandhaKishorM/l
 running Laya in-process through ONNX Runtime instead of Python.
 
 **Experimental:** laya-java is `0.1.0-SNAPSHOT` and not on Maven Central yet. Its source is
-not part of this repository; build it from the laya repository into `mavenLocal()` and
+not part of this repository; build it from the laya repository into `~/.m2` (this module reads only
+laya-java from there - a local, non-reproducible build until laya-java has an official release) and
 prepare the english + multilingual checkpoints/ONNX graphs once, then:
 
 ```bash
@@ -447,10 +448,25 @@ declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-
 capabilities, the health `capabilityRevision` and Worker-only DIRECT v3 paths; Routers are unaffected (there is no Router v3, and the
 tool guard leaves Router handlers alone). `0.1.11` makes the node API key check fail-closed: every inbound HTTP path needs
 `X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). Until a version is on Maven Central, publish it
-locally from the `infra-node` repository first (the root build also reads `mavenLocal()`):
+locally from the `infra-node` repository and build with an init script that reads only that SDK from
+`~/.m2` (the build itself resolves from Maven Central only):
 
 ```bash
 cd ../infra-node && ./gradlew publishToMavenLocal
+cd ../infra-router && ./gradlew -I /path/to/local-sdk.gradle build
+```
+
+```gradle
+// local-sdk.gradle - keep it outside the repository. Only inframesh-node comes from ~/.m2;
+// everything else still resolves from Maven Central.
+allprojects {
+    repositories {
+        exclusiveContent {
+            forRepository { mavenLocal() }
+            filter { includeModule('io.github.inframeshai', 'inframesh-node') }
+        }
+    }
+}
 ```
 
 Custom Router implementations should always use the contracts provided by `infra-node`.

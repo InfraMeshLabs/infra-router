@@ -4,6 +4,15 @@ plugins {
     id 'io.spring.dependency-management'
 }
 
+// laya-java is not on Maven Central: only that one module comes from the local Maven repository
+// (~/.m2), and ~/.m2 serves nothing else. Every other dependency resolves from Maven Central (root build).
+repositories {
+    exclusiveContent {
+        forRepository { mavenLocal() }
+        filter { includeModule('com.convaiinnovations', 'laya-java') }
+    }
+}
+
 dependencyManagement {
     imports {
         mavenBom "org.springframework.boot:spring-boot-dependencies:${springBootVersion}"
@@ -20,7 +29,7 @@ dependencies {
 
     // Laya on the JVM (ONNX Runtime inference, no Python at run time). NOT on Maven Central
     // yet: build it from the laya repository - outside this repository - and install it into
-    // mavenLocal first. See the module README, "Building laya-java".
+    // ~/.m2 first (the only module read from there). See the module README, "Building laya-java".
     implementation "com.convaiinnovations:laya-java:${layaJavaVersion}"
 
     compileOnly 'org.projectlombok:lombok'

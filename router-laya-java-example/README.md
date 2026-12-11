@@ -152,7 +152,9 @@ for concurrent `predict` calls, so calls are serialized, as in the Python exampl
 ## Building laya-java
 
 laya-java's source is **not** part of this repository. Clone it anywhere outside it and
-install the snapshot into `~/.m2` (the root build already lists `mavenLocal()`):
+install the snapshot into `~/.m2`. This module reads only `com.convaiinnovations:laya-java` from
+`~/.m2` (`exclusiveContent` in its `build.gradle`); every other dependency comes from Maven Central.
+A locally built SNAPSHOT is not reproducible - there is no official artifact or checksum to pin yet.
 
 ```bash
 git clone https://github.com/NandhaKishorM/laya.git ~/src/laya
