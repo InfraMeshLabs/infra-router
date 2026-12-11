@@ -4,7 +4,7 @@ name: Security checks
 # - Gradle wrapper jar against Gradle's published checksums (the distribution zip is pinned by distributionSha256Sum).
 # - OSV scan of router-laya-example/requirements.txt, REPORT ONLY: the example image is not published, so findings
 #   are listed in the job summary and tracked, not gated. A scanner error still fails the job.
-#   Blind spot: the two `torch @ <url>` lines are not parsed by OSV-Scanner - check torch separately when it moves.
+#   The two `torch @ <url>` lines are not parsed by OSV-Scanner, so torch's exact version is queried from the OSV API.
 on:
   push:
     branches: [dev, main]
@@ -64,3 +64,15 @@ jobs:
           { echo "### OSV-Scanner: router-laya-example/requirements.txt (exit $rc, report only)"; cat "$RUNNER_TEMP/osv.md"; } >> "$GITHUB_STEP_SUMMARY"
           cat "$RUNNER_TEMP/osv.md"
           [ "$rc" -le 1 ] || { echo "::error::osv-scanner failed (exit $rc) - not a clean result"; exit 1; }
+
+      # torch is pinned by URL (both architectures, one version) and OSV-Scanner skips those lines: query OSV for it.
+      # Report only, like the scan above; an API error or an unexpected lock layout fails the job.
+      - name: OSV query (torch)
+        run: |
+          v=$(grep -oE 'torch-[0-9][^%-]*%2Bcpu' router-laya-example/requirements.txt | sort -u | sed -E 's/torch-(.*)%2Bcpu/\1/')
+          [ -n "$v" ] && [ "$(echo "$v" | wc -l)" -eq 1 ] || { echo "::error::expected one torch version in the lock, got: '$v'"; exit 1; }
+          curl -fsS -d "{\"package\":{\"name\":\"torch\",\"ecosystem\":\"PyPI\"},\"version\":\"$v\"}" \
+            https://api.osv.dev/v1/query > "$RUNNER_TEMP/torch.json"
+          ids=$(python3 -c "import json, sys; print(' '.join(v['id'] for v in json.load(open(sys.argv[1])).get('vulns', [])))" "$RUNNER_TEMP/torch.json")
+          echo "### OSV query: torch $v (report only): ${ids:-no known vulnerabilities}" >> "$GITHUB_STEP_SUMMARY"
+          echo "torch $v: ${ids:-no known vulnerabilities}"
