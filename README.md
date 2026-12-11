@@ -287,14 +287,17 @@ Run it:
 ```bash
 cd router-laya-example
 python3 -m venv .venv && source .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt   # Linux x86_64 / aarch64
 INFRA_NODE_API_KEY=... uvicorn app.main:app --host 0.0.0.0 --port 8093
 ```
 
 It listens on port `8093`. Authentication is on by default and startup fails without
 `INFRA_NODE_API_KEY`; it can only be turned off explicitly (`SECURITY_ENABLED=false`). The Laya checkpoint (~846MB) is downloaded on first start and
-loaded during startup warm-up, before the Router accepts requests. See
-[`router-laya-example/README.md`](router-laya-example/README.md) for configuration, Docker,
+loaded during startup warm-up, before the Router accepts requests. Dependencies are
+hash-locked (CPU-only torch) and the checkpoint is pinned to a reviewed revision and SHA-256
+verified in the Docker image. See
+[`router-laya-example/README.md`](router-laya-example/README.md) for configuration, Docker, the
+dependency lock / checkpoint integrity, other systems (macOS),
 the tier fallback policy and known limitations.
 
 ## router-laya-java-example

@@ -93,8 +93,10 @@ selection below are unchanged; they run on what is left. Policy code: `app/data_
 
 ## Requirements
 
-- Python 3.12
-- ~846MB of disk for the Laya checkpoint, downloaded from Hugging Face on first start
+- Python 3.12 on Linux x86_64 or aarch64 (glibc 2.28+), CPU only - the Docker image is the supported runtime.
+  Other systems (e.g. macOS) work for development, without the dependency lock (see Installation).
+- ~846MB of disk for the English Laya checkpoint (+ ~680MB for the multilingual one, loaded for
+  non-English or ambiguous prompts), downloaded from Hugging Face on first use
 - Network access to Hugging Face on first start (not needed once cached)
 
 ## Installation
@@ -106,8 +108,39 @@ python3 -m venv .venv
 source .venv/bin/activate
 
 python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
+
+# Linux x86_64 / aarch64: the hash-locked install, the same as the Docker image
+python -m pip install --require-hashes --only-binary :all: -r requirements.txt
+
+# Other systems (e.g. macOS), for development only: the direct pins, no lock (torch from PyPI)
+sed -e 's/ ;.*//' -e '/^torch @/d' requirements.in | python -m pip install -r /dev/stdin
 ```
+
+`requirements.txt` only lists packages for Linux x86_64 / aarch64, so on other systems it
+installs nothing - use the second command there.
+
+### Dependency lock
+
+`requirements.in` holds the direct dependencies; `requirements.txt` is generated from it with
+[uv](https://docs.astral.sh/uv/) and pins every package, direct and transitive, by version and
+SHA-256 for Python 3.12 on Linux x86_64 / aarch64 (one file for both).
+
+- torch is the CPU-only wheel from `download.pytorch.org/whl/cpu`, referenced by its URL and the
+  SHA-256 that index publishes. No CUDA / NVIDIA packages are installed.
+- Every other package comes from PyPI. There is no `--extra-index-url`, so pip never looks for a
+  general package on the PyTorch index; `--require-hashes` refuses any file not in the lock.
+- `--only-binary :all:` - nothing is built from source at install time.
+
+After editing `requirements.in` (e.g. a version bump), regenerate. Versions already in
+`requirements.txt` are kept unless you change them in `requirements.in` or pass `--upgrade-package`:
+
+```bash
+uv pip compile requirements.in -o requirements.txt --universal --python-version 3.12 \
+  --generate-hashes --only-binary :all: --index-url https://pypi.org/simple
+```
+
+To move torch, replace both `torch @` URLs and their `#sha256=` with the new wheels from
+`https://download.pytorch.org/whl/cpu/torch/` (cp312, `manylinux_2_28_x86_64` / `_aarch64`).
 
 ## Local Run
 
@@ -145,6 +178,29 @@ docker run --rm -p 8093:8093 \
   -v laya-cache:/home/app/.cache \
   inframesh-router-laya
 ```
+
+### Checkpoint integrity
+
+The image sets two environment variables that the `laya` package itself reads:
+
+| Variable | Image value | Effect |
+|---|---|---|
+| `LAYA_REVISION` | `reviewed` | Downloads the commit laya 0.4.13 ships as reviewed for `convaiinnovations/laya` (`55cf4c4ebb4ebe31b2550e8bdf3bd21b99753851`), not the Hub's moving default branch. |
+| `LAYA_SHA256_DIGESTS` | `{"english": {...}, "multilingual": {...}}` | Before loading a checkpoint, laya hashes its files and refuses to load on a mismatch, so startup (or the first request that needs the multilingual checkpoint) fails. |
+
+- The digests are Hugging Face's published LFS SHA-256 for that commit: `model.safetensors` of each
+  checkpoint and the multilingual `tokenizer/tokenizer.json`. The other files laya downloads
+  (`rl_agent_config.json`, `encoder/config.json`, `tokenizer/tokenizer_config.json`, the English
+  `tokenizer/tokenizer.json`) are regular Git files, fixed by the pinned commit rather than by a SHA-256.
+- Weights are read with `safetensors` only - no pickle / `torch.load`, no `trust_remote_code`.
+- Only `english` and `multilingual` are listed: this example never loads `typed-decisions`
+  (laya would load it unverified if it did).
+- A cache volume filled before this pin keeps working online: the files are the same, so the Hub
+  client links them to the pinned commit without downloading again. Offline
+  (`HF_HUB_OFFLINE=1`), a cache must already contain that commit.
+- Both are overridable with `-e`. Setting `LAYA_REVISION` to another commit needs matching
+  digests; an empty `LAYA_SHA256_DIGESTS` turns verification off. Do neither without reviewing
+  the new checkpoint.
 
 ## Configuration
 
@@ -314,5 +370,5 @@ The Laya `Router` is created once per process and reused for every request.
 - **DIRECT mode only.** The OUTBOUND WebSocket connection is provided by the Java
   `infra-node` SDK and is not implemented here.
 - **Health GPU info** is reported for NVIDIA (`nvidia-smi`) only; other hosts report no GPUs.
-- **Runtime checkpoint download** (~846MB) happens on first start unless a cache volume is
-  mounted.
+- **Runtime checkpoint download** (~846MB, + ~680MB multilingual) happens on first use unless a
+  cache volume is mounted. It is pinned and verified (see Checkpoint integrity).
