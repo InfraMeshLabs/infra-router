@@ -1,0 +1,66 @@
+name: Security checks
+
+# SEC-04c (D343 / D348 / D349). Read-only, no secrets, no artifacts.
+# - Gradle wrapper jar against Gradle's published checksums (the distribution zip is pinned by distributionSha256Sum).
+# - OSV scan of router-laya-example/requirements.txt, REPORT ONLY: the example image is not published, so findings
+#   are listed in the job summary and tracked, not gated. A scanner error still fails the job.
+#   Blind spot: the two `torch @ <url>` lines are not parsed by OSV-Scanner - check torch separately when it moves.
+on:
+  push:
+    branches: [dev, main]
+  pull_request:
+    branches: [dev, main]
+  schedule:
+    - cron: '23 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  wrapper:
+    name: Validate Gradle Wrapper
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+  python-osv:
+    name: OSV scan (router-laya-example, report only)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # Pinned binary; the SHA-256 matched both the GitHub Release asset digest and osv-scanner_SHA256SUMS.
+      - name: Install OSV-Scanner
+        env:
+          OSV_VERSION: v2.7.1
+          OSV_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" --version | grep -qx "osv-scanner version: ${OSV_VERSION#v}"
+
+      # Exit 0 = no vulnerabilities, 1 = vulnerabilities found (reported, not gated); anything else is a scanner error.
+      - name: OSV scan
+        run: |
+          set +e
+          "$RUNNER_TEMP/osv-scanner" scan source --format markdown \
+            -L requirements.txt:router-laya-example/requirements.txt > "$RUNNER_TEMP/osv.md"
+          rc=$?
+          set -e
+          { echo "### OSV-Scanner: router-laya-example/requirements.txt (exit $rc, report only)"; cat "$RUNNER_TEMP/osv.md"; } >> "$GITHUB_STEP_SUMMARY"
+          cat "$RUNNER_TEMP/osv.md"
+          [ "$rc" -le 1 ] || { echo "::error::osv-scanner failed (exit $rc) - not a clean result"; exit 1; }
