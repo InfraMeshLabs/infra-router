@@ -434,14 +434,14 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.12'
 }
 ```
 
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.11`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+The Java Router examples use `0.1.12`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
 send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
 adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
 adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console sends it only to Workers, so
@@ -450,7 +450,8 @@ OUTBOUND Router that does not declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` and 
 declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-policy)). `0.1.10` adds Worker tool-calling
 capabilities, the health `capabilityRevision` and Worker-only DIRECT v3 paths; Routers are unaffected (there is no Router v3, and the
 tool guard leaves Router handlers alone). `0.1.11` makes the node API key check fail-closed: every inbound HTTP path needs
-`X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). Until a version is on Maven Central, publish it
+`X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). `0.1.12` adds the DIRECT route cancel contract
+(`DIRECT_ROUTE_CANCEL`, see [DIRECT route cancel](#direct-route-cancel)). Until a version is on Maven Central, publish it
 locally from the `infra-node` repository and build with an init script that reads only that SDK from
 `~/.m2` (the build itself resolves from Maven Central only):
 
@@ -1862,6 +1863,24 @@ InfraMesh defines the communication contract.
 
 The internal algorithm used to select a Worker remains implementation-specific.
 
+## DIRECT route cancel
+
+All four Java examples declare `DIRECT_ROUTE_CANCEL` (`infra.node.capabilities` in `application.yml`; infra-node `0.1.12`). The SDK
+tracks each DIRECT route call carrying Console's `X-Infra-Route-Call-Id` and serves `POST /api/v1/route/cancel` behind the node API
+key, which interrupts the thread running that call - no Router code is involved, the route handlers stay plain synchronous
+controllers. A cancel is a signal to the handler only; what actually stops differs per example:
+
+| Example | When interrupted | AI runtime |
+|---|---|---|
+| `router-spring-ai-example` | the `ChatModel` call fails and the handler ends (`502`) right away (measured: within ~10 ms) | Ollama keeps generating until its answer is complete (measured 3.4-4.1 s) - the model run is **not** stopped |
+| `router-jev-example` | `WebClient.block()` gives up and cancels the HTTP call to the Jev API | whether Jev stops server-side is not verified |
+| `router-laya-java-example` | a call waiting for the serialized Laya engine gives up without running `predict`; the optional Ollama sensitivity judge (JDK `HttpClient`) gives up and answers `UNKNOWN` | a `predict` already running is in-process ONNX work and finishes; a running judge request is not verified to stop in Ollama |
+| `router-static-example` | nothing to interrupt (in-memory scoring, milliseconds) | none |
+
+`router-laya-example` (Python) does not declare the capability: Console sends it neither the header nor the cancel, and its contract
+is unchanged. When an example declares other capabilities (e.g. `ROUTING_RESPONSE_SCHEMA_SENSITIVITY`), keep `DIRECT_ROUTE_CANCEL` in
+the same list - setting `infra.node.capabilities` replaces it.
+
 ---
 
 # Getting Started
@@ -1870,7 +1889,7 @@ Start by adding the `infra-node` dependency to the Router project.
 
 ```gradle
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.11'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.12'
 }
 ```
 

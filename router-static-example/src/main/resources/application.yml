@@ -3,6 +3,10 @@ server:
 infra:
   node:
     api-key: 882684db-f657-4f42-8c17-fe1a1b485c41
+    # DIRECT route cancel (infra-node 0.1.12, D388): the SDK tracks each Console route call on its request thread and serves
+    # POST /api/v1/route/cancel (behind the API key), which interrupts that call's handler. Interrupt is a signal only - see README.
+    capabilities:
+      - DIRECT_ROUTE_CANCEL
 
 
 spring:
