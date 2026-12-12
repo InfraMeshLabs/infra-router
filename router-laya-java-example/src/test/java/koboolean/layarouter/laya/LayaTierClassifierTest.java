@@ -160,6 +160,24 @@ class LayaTierClassifierTest {
         assertThat(classifier.isReady()).isFalse();
     }
 
+    // DIRECT_ROUTE_CANCEL interrupts the route call's thread: a call waiting for (or not yet holding) the engine lock gives up
+    // without running predict, and the interrupt stays set for the caller.
+    @Test
+    void cancelledCallDoesNotRunPredict() {
+        FakeEngine engine = new FakeEngine("medium");
+        LayaTierClassifier classifier = warmedUp(engine);
+
+        Thread.currentThread().interrupt();
+        try {
+            assertBadGateway(classifier);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+
+        assertThat(engine.prompts).containsExactly(LayaTierClassifier.WARM_UP_PROMPT);
+    }
+
     private static void assertBadGateway(LayaTierClassifier classifier) {
         assertThatThrownBy(() -> classifier.classify("anything"))
                 .isInstanceOfSatisfying(ResponseStatusException.class,
