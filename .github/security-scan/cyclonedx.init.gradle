@@ -1,0 +1,74 @@
+// SEC-04c / §7.12: CycloneDX SBOM of the Gradle build's resolved dependency graph (direct + transitive, resolved
+// versions), for the OSV scan in the security workflow only. Applied with -I in CI; the product build is unchanged.
+// Copied from infra-console .github/security-scan/cyclonedx.init.gradle (7cb3b42); added here (§7.12, D485 / D487):
+// sbomResolutionCheck and the buildscript lockfiles below. Keep the copies in infra-node / infra-router / infra-worker identical.
+// The SBOM stays on the runner (D25): never uploaded, attached to a release or pushed to a registry.
+// Not covered: the settings / init-script classpath and container images.
+initscript {
+    repositories { gradlePluginPortal() }
+    dependencies { classpath 'org.cyclonedx:cyclonedx-gradle-plugin:3.6.1' }
+}
+rootProject {
+    apply plugin: org.cyclonedx.gradle.CyclonedxPlugin
+    // -PsbomConfigs=runtimeClasspath limits the BOM to what the shipped application runs with;
+    // without it every resolvable configuration is included (test / annotation processors too).
+    def configs = providers.gradleProperty('sbomConfigs')
+    allprojects {
+        tasks.matching { it.name == 'cyclonedxDirectBom' }.configureEach { t ->
+            if (configs.present) t.includeConfigs = configs.get().split(',') as List
+        }
+    }
+}
+
+// CycloneDX leaves a dependency that cannot be resolved out of the SBOM without failing, so an unresolvable module
+// (and everything it pulls in) would look like "no vulnerabilities". sbomResolutionCheck fails on any unresolved
+// dependency of the scanned configurations. -PsbomUnscanned=group:name[,...] lists modules that are known to be
+// unresolvable on the runner (not on Maven Central): they are reported as UNSCANNED warnings - a known blind spot,
+// never a clean result - instead of failing.
+allprojects {
+    def configs = providers.gradleProperty('sbomConfigs')
+    def unscanned = providers.gradleProperty('sbomUnscanned').map { it.split(',') as List }.orElse([])
+    def roots = providers.provider { [] }
+    afterEvaluate { p ->
+        def scanned = p.configurations.toList().findAll { c ->
+            c.canBeResolved && (!configs.present || (configs.get().split(',') as List).contains(c.name))
+        }
+        roots = providers.provider { scanned.collect { c -> [c.name, c.incoming.resolutionResult.rootComponent] } }
+    }
+    def path = project.path
+    tasks.register('sbomResolutionCheck') {
+        doLast {
+            def failed = [] as Set
+            def skipped = [] as Set
+            roots.get().each { name, root ->
+                def seen = [] as Set
+                def walk
+                walk = { component ->
+                    if (!seen.add(component.id)) return
+                    component.dependencies.each { d ->
+                        if (d instanceof org.gradle.api.artifacts.result.UnresolvedDependencyResult) {
+                            def module = d.requested.displayName
+                            (unscanned.get().any { module == it || module.startsWith(it + ':') } ? skipped : failed) << "${path} ${name}: ${module}"
+                        } else if (d instanceof org.gradle.api.artifacts.result.ResolvedDependencyResult) {
+                            walk(d.selected)
+                        }
+                    }
+                }
+                walk(root.get())
+            }
+            skipped.each { println "::warning::UNSCANNED (not resolvable here, not in the SBOM) ${it}" }
+            if (failed) throw new GradleException("Unresolved dependencies would be missing from the SBOM:\n  " + failed.join('\n  '))
+        }
+    }
+}
+
+// Plugin / buildscript classpath (not in the CycloneDX SBOM): with -DbuildscriptLockDir=DIR, Gradle's own dependency
+// locking writes each project's resolved buildscript classpath to DIR/<project>/buildscript-gradle.lockfile, a format
+// OSV-Scanner reads (`./gradlew buildEnvironment --write-locks`). Report only. Nothing is written into the repository.
+def buildscriptLockDir = System.getProperty('buildscriptLockDir')
+if (buildscriptLockDir) {
+    allprojects { p ->
+        buildscript.configurations.configureEach { resolutionStrategy.activateDependencyLocking() }
+        buildscript.dependencyLocking.lockFile = new File(buildscriptLockDir, (p.path == ':' ? 'root' : p.name) + '/buildscript-gradle.lockfile')
+    }
+}

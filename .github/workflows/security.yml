@@ -5,6 +5,13 @@ name: Security checks
 # - OSV scan of router-laya-example/requirements.txt, REPORT ONLY: the example image is not published, so findings
 #   are listed in the job summary and tracked, not gated. A scanner error still fails the job.
 #   The two `torch @ <url>` lines are not parsed by OSV-Scanner, so torch's exact version is queried from the OSV API.
+# - §7.12 (D483 / D484): OSV scan of the four Java examples' Gradle graphs (CycloneDX SBOM), same assets and gate as
+#   infra-console (.github/security-scan, copied from 7cb3b42 - osv_gate.py / test_osv_gate.py unchanged,
+#   cyclonedx.init.gradle extended by the resolution check and buildscript lockfiles). Each example's runtimeClasspath is
+#   GATED (HIGH / CRITICAL fail); every configuration and the plugin / buildscript classpath are reported only.
+#   laya-java (router-laya-java-example) is not on Maven Central and cannot be resolved here: it and everything it pulls
+#   in are NOT scanned (UNSCANNED warning, partial result for that example - Release Gate). Any other unresolved
+#   dependency fails the job.
 on:
   push:
     branches: [dev, main]
@@ -76,3 +83,67 @@ jobs:
           ids=$(python3 -c "import json, sys; print(' '.join(v['id'] for v in json.load(open(sys.argv[1])).get('vulns', [])))" "$RUNNER_TEMP/torch.json")
           echo "### OSV query: torch $v (report only): ${ids:-no known vulnerabilities}" >> "$GITHUB_STEP_SUMMARY"
           echo "torch $v: ${ids:-no known vulnerabilities}"
+
+  java-osv:
+    name: OSV scan (Java examples)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      # The wrapper jar must match Gradle's published checksums before ./gradlew runs (also checked by the wrapper job).
+      - name: Validate Gradle Wrapper
+        uses: gradle/actions/wrapper-validation@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+
+      # No Gradle cache - this job is not latency sensitive, and nothing restored from a cache feeds the scan.
+      - name: Set up JDK
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install OSV-Scanner
+        env:
+          OSV_VERSION: v2.7.1
+          OSV_SHA256: fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/osv-scanner" \
+            "https://github.com/google/osv-scanner/releases/download/$OSV_VERSION/osv-scanner_linux_amd64"
+          echo "$OSV_SHA256  $RUNNER_TEMP/osv-scanner" | sha256sum --check --strict -
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          "$RUNNER_TEMP/osv-scanner" --version | grep -qx "osv-scanner version: ${OSV_VERSION#v}"
+
+      # Regression test of the gate itself (fake scanner, no network): a broken gate must not look like a clean scan.
+      - name: Test OSV gate
+        run: python3 -I .github/security-scan/test_osv_gate.py
+
+      # sbomResolutionCheck fails on any unresolved dependency except laya-java, which is listed as UNSCANNED.
+      # ~/.m2 is empty on the runner, so the module's exclusive mavenLocal() repository resolves nothing - no stub is created.
+      - name: Generate Gradle SBOMs and buildscript lockfiles (runner only)
+        run: |
+          init=.github/security-scan/cyclonedx.init.gradle
+          unscanned=-PsbomUnscanned=com.convaiinnovations:laya-java
+          ./gradlew --no-daemon -q -I "$init" "$unscanned" sbomResolutionCheck cyclonedxBom -PsbomConfigs=runtimeClasspath
+          for p in router-spring-ai-example router-static-example router-jev-example router-laya-java-example; do
+            cp "$p/build/reports/cyclonedx-direct/bom.json" "$RUNNER_TEMP/$p-runtime.cdx.json"
+          done
+          ./gradlew --no-daemon -q -I "$init" "$unscanned" -DbuildscriptLockDir="$RUNNER_TEMP/buildscript" \
+            sbomResolutionCheck cyclonedxBom buildEnvironment --write-locks
+          cp build/reports/cyclonedx/bom.json "$RUNNER_TEMP/router-all.cdx.json"
+
+      - name: OSV scan
+        run: |
+          {
+            echo "> **router-laya-java-example: partial** - laya-java (not on Maven Central) and its transitive dependencies are not resolved here and NOT scanned."
+            echo "> Only that example's other runtime dependencies are checked; laya-java stays a Release Gate item."
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+          t=()
+          for p in router-spring-ai-example router-static-example router-jev-example router-laya-java-example; do
+            t+=("$p=prod:$RUNNER_TEMP/$p-runtime.cdx.json" "$p-buildscript=report:$RUNNER_TEMP/buildscript/$p/buildscript-gradle.lockfile")
+          done
+          python3 -I .github/security-scan/osv_gate.py --scanner "$RUNNER_TEMP/osv-scanner" "${t[@]}" \
+            "router-all=report:$RUNNER_TEMP/router-all.cdx.json"
