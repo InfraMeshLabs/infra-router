@@ -434,7 +434,7 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.12'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.13'
 }
 ```
 
@@ -1889,7 +1889,7 @@ Start by adding the `infra-node` dependency to the Router project.
 
 ```gradle
 dependencies {
-    implementation 'io.github.inframeshai:inframesh-node:0.1.12'
+    implementation 'io.github.inframeshai:inframesh-node:0.1.13'
 }
 ```
 
