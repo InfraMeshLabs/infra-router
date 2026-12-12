@@ -5,6 +5,10 @@ infra:
     # Node API key issued by Infra Console. Set INFRA_NODE_API_KEY; the default is a local
     # development key only.
     api-key: ${INFRA_NODE_API_KEY:6187a60c-ee5f-4274-bb53-a7acf07f74f6}
+    # DIRECT route cancel (infra-node 0.1.12, D388): the SDK tracks each Console route call on its request thread and serves
+    # POST /api/v1/route/cancel (behind the API key), which interrupts that call's handler. Interrupt is a signal only - see README.
+    capabilities:
+      - DIRECT_ROUTE_CANCEL
 
 spring:
   application:
@@ -14,7 +18,7 @@ spring:
 # true: representative patterns of actual personal data / credentials (SENSITIVE), otherwise a local model through Ollama decides;
 # any failure (runtime down, timeout, malformed or cut-off answer, content longer than max-input-chars) is UNKNOWN -> LOCAL-only.
 # The request content is sent to ollama-url: loopback, or a host you list in trusted-hosts (a private IP is not trusted by itself).
-# To have Console send JSON schemas too, also declare under infra.node.capabilities:
+# To have Console send JSON schemas too, also declare under infra.node.capabilities (next to DIRECT_ROUTE_CANCEL):
 #   - ROUTING_RESPONSE_SCHEMA_SENSITIVITY   (fails startup while the checker is off)
 #   - DIRECT_PROTOCOL_V2                    (DIRECT only: Console sends schemas only to POST /api/v2/route)
 router.sensitivity:

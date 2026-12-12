@@ -96,8 +96,15 @@ public class LayaTierClassifier implements AutoCloseable {
         return new TierDecision(tier, choice.probabilities());
     }
 
+    // A route call cancelled by Console (DIRECT_ROUTE_CANCEL interrupts its thread) stops waiting for the engine instead of running a
+    // predict nobody reads. A predict already running is in-process ONNX work and is not interrupted - it finishes.
     private Prediction predict(String prompt) {
-        predictLock.lock();
+        try {
+            predictLock.lockInterruptibly();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("cancelled while waiting for the Laya engine", e);
+        }
         try {
             return engine.predict(prompt, questions);
         } finally {

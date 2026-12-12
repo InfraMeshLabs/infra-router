@@ -1,0 +1,20 @@
+# Direct dependencies of router-laya-example. requirements.txt is generated from this file and pins
+# every package (direct and transitive) by version and SHA-256 - edit this file, then regenerate (README,
+# "Dependency lock"). Supported: Python 3.12 on Linux x86_64 / aarch64 (the Docker image), CPU only.
+#
+# torch is the CPU-only wheel straight from download.pytorch.org, by URL + the SHA-256 that index
+# publishes. Only torch comes from there; everything else comes from PyPI (no --extra-index-url).
+
+# Runtime
+laya==0.4.13 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+torch @ https://download.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_x86_64.whl#sha256=5a6363570c753812540a05eb82380e329469cbe668643e88111414c12627711f ; sys_platform == "linux" and platform_machine == "x86_64"
+torch @ https://download.pytorch.org/whl/cpu/torch-2.14.1%2Bcpu-cp312-cp312-manylinux_2_28_aarch64.whl#sha256=2af649994b36dffc627175c3f306d9e513a309b58d4619ac7107577613336454 ; sys_platform == "linux" and platform_machine == "aarch64"
+fastapi==0.142.2 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+uvicorn[standard]==0.54.0 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+pydantic==2.13.5 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+pyyaml==6.0.3 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+psutil==7.2.2 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+
+# Test
+pytest==9.1.1 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
+httpx==0.28.1 ; sys_platform == "linux" and (platform_machine == "x86_64" or platform_machine == "aarch64")
