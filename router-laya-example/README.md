@@ -277,11 +277,26 @@ wildcards (for example `my-finetune-*`) when you have assessed a whole model fam
 
 ## API Contract
 
-Identical to the Java Router examples. The Pydantic models in `app/models.py` mirror the
-`infra-node` **`0.1.1`** DTOs (`io.github.inframeshai:inframesh-node:0.1.1`) field for
-field, plus `RoutingRequest.dataRoutingPolicy` from `0.1.6`; `infra-node` remains the source of
-truth. This service has no dependency on the Java
-artifact — when the contract version changes, `app/models.py` has to be updated by hand.
+Identical to the Java Router examples. `infra-node` (its DTOs and
+[`docs/wire-protocol.md`](https://github.com/InfraMeshLabs/infra-node/blob/dev/docs/wire-protocol.md)) remains the source of truth; this
+service has no dependency on the Java artifact, so `app/models.py` is maintained by hand. It models
+the fields this Router reads, not every DTO field - last checked against the `0.1.15` contract
+(local, unpublished; `0.1.14` is the published one):
+
+- **Read**: `RoutingRequest.{sessionId, messages, options, routing, tools, toolChoice, workers,
+  dataRoutingPolicy}`, all `RoutingHints` fields (only `privateData` changes the decision),
+  `WorkerCandidate.{workerId, models, metrics, usage}`, `ModelInfo.{provider, modelName, executionLocation}`.
+- **Accepted and ignored** (unknown properties are ignored, so a newer Console does not break this
+  Router): `RoutingRequest.{teamUuid, memberUuid, responseFormat}` and `WorkerCandidate.nodeId`.
+  `responseFormat` is only sent to Routers that declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY`, which
+  this one does not.
+- **Strict**: `dataRoutingPolicy` - missing / `null` is `AUTO`, an unknown value is `400`.
+  `workerId` is required on every candidate.
+- **Fail-closed locality**: only `executionLocation: "LOCAL"` counts as local; `null` or an unknown
+  value is not local. A missing metric is left out of the score, never read as `0`.
+- **Health** reports `status`, `system` and `runtime` and declares **no** `capabilities` (so no
+  `capabilityRevision`): Console then sends this Router neither the route cancel nor `/api/v2/route`.
+  Capability revision `2` is about Worker tool features and does not apply to a Router.
 
 A refusal for a policy reason adds a `code` to the error body, the same code the Java Routers
 send: `PRIVATE_DATA_NO_LOCAL_WORKER`, `INTERNAL_ONLY_NO_LOCAL_WORKER`,

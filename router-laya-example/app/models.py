@@ -1,8 +1,10 @@
 """InfraMesh Router HTTP contract as Pydantic models.
 
-These mirror the JSON shape of the ``infra-node`` DTOs (``com.inframesh.node.dto.*``) this
-Router reads - 0.1.1, plus ``RoutingRequest.dataRoutingPolicy`` from 0.1.6. ``infra-node`` stays the source of
-truth: when a DTO changes there, change it here.
+These mirror the JSON shape of the fields this Router reads from the ``infra-node`` DTOs
+(``com.inframesh.node.dto.*``), last checked against the 0.1.15 contract. Fields it does not use -
+``RoutingRequest.teamUuid / memberUuid / responseFormat``, ``WorkerCandidate.nodeId`` - are not modelled
+and are ignored (see "API Contract" in the README). ``infra-node`` stays the source of truth: when a DTO
+changes there, change it here.
 
 Mirrored Jackson behaviour:
 - property names are the Java record component names (camelCase);
