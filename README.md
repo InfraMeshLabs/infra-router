@@ -441,17 +441,19 @@ dependencies {
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.12`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+The Java Router examples use `0.1.14`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
 send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
 adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
-adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console sends it only to Workers, so
-Routers are unaffected), `0.1.8` adds `RoutingRequest.responseFormat`, and `0.1.9` refuses a response schema in an
+adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console also sends it to an OUTBOUND Router
+whose routing call it stops waiting for - timeout or interrupt; the SDK interrupts the handler thread), `0.1.8` adds `RoutingRequest.responseFormat`, and `0.1.9` refuses a response schema in an
 OUTBOUND Router that does not declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY` and adds the DIRECT v2 paths (none of the examples
 declares it or serves `/api/v2/route` - see [Data routing policy](#data-routing-policy)). `0.1.10` adds Worker tool-calling
 capabilities, the health `capabilityRevision` and Worker-only DIRECT v3 paths; Routers are unaffected (there is no Router v3, and the
 tool guard leaves Router handlers alone). `0.1.11` makes the node API key check fail-closed: every inbound HTTP path needs
 `X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). `0.1.12` adds the DIRECT route cancel contract
-(`DIRECT_ROUTE_CANCEL`, see [DIRECT route cancel](#direct-route-cancel)). Until a version is on Maven Central, publish it
+(`DIRECT_ROUTE_CANCEL`, see [DIRECT route cancel](#direct-route-cancel)). `0.1.13` adds connection response
+detection (`response-timeout`, WebSocket Ping) and `0.1.14` publishes Jackson 3.1.8 (security patch); neither changes
+the Router contract. Until a version is on Maven Central, publish it
 locally from the `infra-node` repository and build with an init script that reads only that SDK from
 `~/.m2` (the build itself resolves from Maven Central only):
 
@@ -1780,7 +1782,13 @@ infra-node Connection SDK
 Console
 ```
 
-> **Current status.** The Router side of this flow is implemented and tested: an OUTBOUND Router authenticates, connects, heartbeats and reconnects through `infra-node`, and answers a `RoutingRequest` REQUEST with a `RoutingResponse` RESPONSE. **Infra Console does not dispatch routing requests over the outbound connection yet** — it only selects DIRECT Routers for the `AI_ROUTER` strategy and calls them over HTTP. Until Console-side dispatch is added, run Routers that must take part in routing in DIRECT mode.
+> **Current status.** Both sides are implemented: an OUTBOUND Router authenticates, connects, heartbeats and reconnects through `infra-node`, and answers a `RoutingRequest` REQUEST with a `RoutingResponse` RESPONSE. For the `AI_ROUTER` strategy, Console (`AiRouterRoutingHandler`) sends that REQUEST over the outbound connection to an OUTBOUND Router, or calls a DIRECT Router over HTTP - the routing contract is the same. Limits that still apply:
+>
+> - An OUTBOUND Router is a candidate only while it is enabled, its runtime is online (a HEALTH was received) and its connection is open on the Console - connected is not healthy.
+> - Console validates the returned `workerId` against the candidates it sent (and against `privateData`) exactly as for DIRECT.
+> - A response schema is sent only to a Router whose connection declares `ROUTING_RESPONSE_SCHEMA_SENSITIVITY`; otherwise an `AUTO` + JSON schema request gets LOCAL-only candidates and no schema.
+> - When Console stops waiting (timeout / interrupt) it sends `CANCEL` on that connection; `DIRECT_ROUTE_CANCEL` is the DIRECT-only equivalent. Routers have no streaming.
+> - Transport failures are reported with `ROUTER_*` error codes, not `WORKER_*`.
 
 ---
 
