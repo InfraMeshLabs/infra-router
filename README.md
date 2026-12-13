@@ -924,7 +924,7 @@ The Router must select a Worker only from the candidates supplied by Console.
 
 `WorkerCandidate` exposes the Worker identity, model and runtime information required for routing decisions.
 
-In `infra-node` `0.1.1` the fields are:
+In `infra-node` `0.1.14` the fields are (wire format and meanings: [infra-node wire protocol draft](https://github.com/InfraMeshLabs/infra-node/blob/dev/docs/wire-protocol.md#56-workercandidate)):
 
 ```text
 workerId              Long
@@ -956,6 +956,8 @@ gpuUsage              Number   (0–100 %)
 
 vram                  String   (description such as "32GB", not bytes)
 vramUsage             Number   (0–100 %)
+
+nodeId                UUID     (the Worker's Node id; null from older Consoles)
 ```
 
 Any field other than `workerId` may be `null` — most commonly `gpu` / `gpuUsage` / `vram` /
@@ -966,7 +968,7 @@ What Console puts in the load fields (no SDK or protocol change - the fields and
 
 | Field | Meaning | `null` when |
 |---|---|---|
-| `currentRequestCount` | Requests Console has assigned to the Worker and not finished yet | the Worker has no runtime row yet |
+| `currentRequestCount` | Requests Console has assigned to the Worker and not finished yet, read from Console's capacity store (in-memory or Redis) when the request is routed. `0` is a real value | Console could not read its capacity store for this Worker |
 | `averageLatency` | Average time from Console calling the Worker to the full response, in ms, for successful **non-streaming** requests over the last ~60s. `RoutingRequest` does not say whether the request streams, so this is the same value for streaming requests - streaming timings are never sent here | no successful non-streaming request in the window |
 | `throughput` | Successfully completed requests (non-streaming + streaming) per second over the window. Not tokens per second | no request ended in the window, or Console has observed the Worker for less than the window |
 | `errorCount` | Failures caused by the Worker in the window (connection / response error, Worker timeout, an `ERROR` the Worker reported). Not a lifetime total; client cancellations, request deadline overruns, capacity rejections and Router errors are not counted | no request ended in the window |
