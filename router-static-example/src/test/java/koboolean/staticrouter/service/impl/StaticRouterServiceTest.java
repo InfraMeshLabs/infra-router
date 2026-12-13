@@ -251,6 +251,64 @@ class StaticRouterServiceTest {
         assertThat(response.workerId()).isEqualTo(2L);
     }
 
+    // --- Console runtime metrics (A1-I3) ------------------------------------------------------
+    // Console now fills averageLatency (successful non-streaming Worker call, ms, last ~60s), throughput and errorCount;
+    // a Worker without a sample in that window gets null. queueSize is not supported and always null.
+
+    @Test
+    void anUnmeasuredLatencyIsNeitherTreatedAsZeroNorExcluded() {
+        // Same load otherwise. Scores: fast 0.593, unmeasured 0.773 (latency weight redistributed), slow 0.833.
+        // Were null read as 0, the unmeasured Worker would score 0.567 and beat the fast one.
+        WorkerCandidate fast = consoleCandidate(1L, new BigDecimal("100.000"));
+        WorkerCandidate slow = consoleCandidate(2L, new BigDecimal("1000.000"));
+        WorkerCandidate unmeasured = consoleCandidate(3L, null);
+
+        assertThat(service.route(routingRequest(null, List.of(unmeasured, slow, fast))).workerId()).isEqualTo(1L);
+        assertThat(service.route(routingRequest(null, List.of(slow, unmeasured))).workerId()).isEqualTo(3L);
+    }
+
+    @Test
+    void anActualZeroLatencyIsAMeasurementNotAMissingValue() {
+        WorkerCandidate zero = consoleCandidate(1L, BigDecimal.ZERO);
+        WorkerCandidate unmeasured = consoleCandidate(2L, null);
+
+        assertThat(service.route(routingRequest(null, List.of(unmeasured, zero))).workerId()).isEqualTo(1L);
+    }
+
+    @Test
+    void routesOnTheRemainingMetricsWhenNoWorkerHasALatencySample() {
+        // Right after a Console restart / failover, or once every sample has expired: all latencies are null.
+        WorkerCandidate busier = withLoad(consoleCandidate(1L, null), 3);
+        WorkerCandidate idle = withLoad(consoleCandidate(2L, null), 0);
+
+        assertThat(service.route(routingRequest(null, List.of(busier, idle))).workerId()).isEqualTo(2L);
+    }
+
+    @Test
+    void readsTheCandidateJsonConsoleSends() {
+        String json = """
+                {"workerId":7,"name":"w","models":[],"currentRequestCount":1,"queueSize":null,
+                 "averageLatency":120.500,"throughput":0,"errorCount":null,"gpu":"g","gpuUsage":50,"vram":"v","vramUsage":50}
+                """;
+
+        WorkerCandidate candidate = tools.jackson.databind.json.JsonMapper.builder().build().readValue(json, WorkerCandidate.class);
+
+        assertThat(candidate.averageLatency()).isEqualByComparingTo("120.5");
+        assertThat(candidate.throughput()).isEqualByComparingTo("0");
+        assertThat(candidate.errorCount()).isNull();
+        assertThat(candidate.queueSize()).isNull();
+    }
+
+    private WorkerCandidate consoleCandidate(Long workerId, BigDecimal averageLatency) {
+        return new WorkerCandidate(workerId, "worker-" + workerId, null, List.of(local("OLLAMA", "qwen3")), "OLLAMA",
+                "SPRING_AI", "1.0.0",
+                1, null, averageLatency, null, null,
+                "cpu", BigDecimal.ZERO,
+                "memory", BigDecimal.ZERO,
+                "gpu", BigDecimal.valueOf(50),
+                "vram", BigDecimal.valueOf(50));
+    }
+
     private RoutingHints privateData() {
         return new RoutingHints(null, null, List.of(), null, null, true);
     }
