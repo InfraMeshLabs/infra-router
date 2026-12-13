@@ -141,9 +141,13 @@ Worker with the lowest score is selected** — a low score means more spare capa
 - A metric that is `null` for a Worker is excluded from that Worker's score, and its weight is
   redistributed proportionally across that Worker's remaining available metrics — a missing
   metric is never defaulted to `0`, which would otherwise make a Worker look artificially
-  better just because it doesn't report a metric. Console does not populate `queueSize` or
-  `averageLatency` yet, so today the score is effectively `currentRequestCount` (55%), compute
-  usage (27%) and memory usage (18%).
+  better just because it doesn't report a metric. Console does not support `queueSize` (always
+  `null`). It fills `averageLatency` from what it observed over roughly the last 60 seconds (see
+  [Worker Runtime Information](#worker-runtime-information)), so with the default weights a Worker
+  is scored on `currentRequestCount` (40%), latency (27%), compute usage (20%) and memory usage
+  (13%). A Worker without a latency sample - new, idle for a minute, or right after a Console
+  restart / failover - gets `null` and is scored on the other three (55% / 27% / 18%); it is
+  neither treated as `0` nor left out.
 - A Worker that reports **no metric at all** is scored as fully loaded (`1.0`), as Console's
   own `LEAST_BUSY` strategy does — unknown load is never assumed to be idle.
 - **Execution location** is scored too. A Worker that is not LOCAL-only — any `EXTERNAL`
@@ -154,9 +158,9 @@ Worker with the lowest score is selected** — a low score means more spare capa
   [`dataRoutingPolicy: EXTERNAL_ALLOWED`](#data-routing-policy): with `privateData`,
   `INTERNAL_ONLY` or `AUTO` (also a request without the field) such a Worker is not eligible
   at all (hard filter, below).
-- `throughput` and `errorCount` are not scored: Console does not populate them yet, and
-  `errorCount` is a lifetime total that would penalize a Worker for its age rather than its
-  current health.
+- `throughput` and `errorCount` are not scored (the weights cover only the five metrics above).
+  Console fills both for the last ~60 seconds - `errorCount` is a recent count, not a lifetime
+  total.
 - Ties are broken deterministically: lowest score → lowest `queueSize` → lowest
   `currentRequestCount` → lowest `averageLatency` → lowest `workerId`. There is no random
   tie-break, so identical input always produces the same routing decision.
@@ -951,6 +955,19 @@ vramUsage             Number   (0–100 %)
 Any field other than `workerId` may be `null` — most commonly `gpu` / `gpuUsage` / `vram` /
 `vramUsage` on a CPU-only Worker — and a Router must not treat a missing metric as `0`.
 An unknown `executionLocation` must be treated as unsafe for `privateData` requests.
+
+What Console puts in the load fields (no SDK or protocol change - the fields and types are as above):
+
+| Field | Meaning | `null` when |
+|---|---|---|
+| `currentRequestCount` | Requests Console has assigned to the Worker and not finished yet | the Worker has no runtime row yet |
+| `averageLatency` | Average time from Console calling the Worker to the full response, in ms, for successful **non-streaming** requests over the last ~60s. `RoutingRequest` does not say whether the request streams, so this is the same value for streaming requests - streaming timings are never sent here | no successful non-streaming request in the window |
+| `throughput` | Successfully completed requests (non-streaming + streaming) per second over the window. Not tokens per second | no request ended in the window, or Console has observed the Worker for less than the window |
+| `errorCount` | Failures caused by the Worker in the window (connection / response error, Worker timeout, an `ERROR` the Worker reported). Not a lifetime total; client cancellations, request deadline overruns, capacity rejections and Router errors are not counted | no request ended in the window |
+| `queueSize` | Not supported - Workers do not report a queue | always |
+
+The values are what Console itself observed (network included), kept in the active Console's memory only: they start
+empty after a Console restart or failover, and the same contract applies to DIRECT and OUTBOUND Routers.
 
 #### Execution location in the reference Routers
 

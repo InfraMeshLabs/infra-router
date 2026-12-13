@@ -49,8 +49,8 @@ import java.util.function.Function;
  * reports no VRAM). They are weighted by {@code router.static.weights.gpu-usage} and
  * {@code vram-usage}.
  * <p>
- * Any metric can be {@code null} for a given Worker - Console does not populate
- * {@code queueSize} or {@code averageLatency} yet. Rather than defaulting a missing metric to
+ * Any metric can be {@code null} for a given Worker - Console never supports {@code queueSize}, and
+ * {@code averageLatency} is {@code null} until Console has a recent sample. Rather than defaulting a missing metric to
  * 0, which would make a Worker look idle because it reports less, a missing metric is
  * excluded from that Worker's score and its weight is redistributed proportionally across
  * that Worker's remaining metrics. A Worker that reports no metric at all is scored as fully
@@ -65,9 +65,8 @@ import java.util.function.Function;
  * {@code router.static.external-penalty} added to its score: the request data may leave to an
  * outside AI provider, so such a Worker wins only when it is clearly less loaded.
  * <p>
- * {@code throughput} and {@code errorCount} are deliberately not scored: Console does not
- * populate them yet, and {@code errorCount} is a lifetime total that would penalize a Worker
- * for its age rather than its current health.
+ * {@code throughput} and {@code errorCount} are deliberately not scored (Console fills both for
+ * roughly the last 60 seconds; {@code errorCount} is a recent count, not a lifetime total).
  */
 @Service
 public class StaticRouterServiceImpl implements RouterService {
