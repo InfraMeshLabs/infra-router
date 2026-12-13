@@ -13,12 +13,15 @@ name: Security checks
 #   in are NOT scanned (UNSCANNED warning, partial result for that example - Release Gate). Any other unresolved
 #   dependency fails the job.
 on:
-  push:
-    branches: [dev, main]
-  pull_request:
-    branches: [dev, main]
-  schedule:
-    - cron: '23 3 * * 1'
+  # Automatic triggers are paused until the January 2027 release preparation (InfraMesh remote CI suspension -
+  # infra-console docs/architecture-roadmap.md C10). To restore: remove the "# [paused] " prefix from the lines below,
+  # delete this note and any line marked "[paused-added]".
+  # [paused] push:
+  # [paused]   branches: [dev, main]
+  # [paused] pull_request:
+  # [paused]   branches: [dev, main]
+  # [paused] schedule:
+  # [paused]   - cron: '23 3 * * 1'
   workflow_dispatch:
 
 permissions:
