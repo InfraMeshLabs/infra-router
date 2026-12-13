@@ -148,6 +148,12 @@ Worker with the lowest score is selected** — a low score means more spare capa
   (13%). A Worker without a latency sample - new, idle for a minute, or right after a Console
   restart / failover - gets `null` and is scored on the other three (55% / 27% / 18%); it is
   neither treated as `0` nor left out.
+- Latency is normalized relative to the slowest **measured** candidate, so when only one candidate
+  has a latency sample its latency ratio is `1.0` (the full latency penalty) and an unmeasured
+  candidate can score better than it on latency alone. This is how the existing formula behaves,
+  not a probing policy: whether an unmeasured Worker gets requests (and so a sample) depends on
+  the actual request pattern and the other score terms - it is neither guaranteed to be sampled
+  nor permanently excluded. The formula and weights are unchanged.
 - A Worker that reports **no metric at all** is scored as fully loaded (`1.0`), as Console's
   own `LEAST_BUSY` strategy does — unknown load is never assumed to be idle.
 - **Execution location** is scored too. A Worker that is not LOCAL-only — any `EXTERNAL`
@@ -967,7 +973,9 @@ What Console puts in the load fields (no SDK or protocol change - the fields and
 | `queueSize` | Not supported - Workers do not report a queue | always |
 
 The values are what Console itself observed (network included), kept in the active Console's memory only: they start
-empty after a Console restart or failover, and the same contract applies to DIRECT and OUTBOUND Routers.
+empty after a Console restart or failover, and the same contract applies to DIRECT and OUTBOUND Routers. "The window" is
+six 10-second buckets (the current one plus the five before it), so it covers between just over 50 and 60 seconds
+depending on when the request is routed - not an exact 60-second sliding window.
 
 #### Execution location in the reference Routers
 
