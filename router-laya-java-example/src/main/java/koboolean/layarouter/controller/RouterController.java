@@ -31,7 +31,10 @@ public class RouterController {
     // declaration is refused) and then route with the same sensitivity judgment.
     @PostMapping({NodeEndpoints.ROUTE, NodeEndpoints.ROUTE_V2})
     public RoutingResponse route(@RequestBody RoutingRequest request) {
-        ResponseFormatGuard.check(request, nodeProperties.capabilities());
-        return routerService.route(request);
+        // Request deadline (timeoutMillis): DIRECT only - the SDK enforces it over OUTBOUND (DirectRequestDeadline).
+        return DirectRequestDeadline.run(request.timeoutMillis(), () -> {
+            ResponseFormatGuard.check(request, nodeProperties.capabilities());
+            return routerService.route(request);
+        });
     }
 }

@@ -451,7 +451,13 @@ dependencies {
 A Router that is not written in Java (see `router-laya-example`) cannot use the artifact and
 instead mirrors the same `0.1.1` JSON contract field for field, plus `dataRoutingPolicy`.
 
-The Java Router examples use `0.1.14`: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
+The Java Router examples declare `0.1.15`, which is **not on Maven Central yet** (the published latest is `0.1.14`; `0.1.15`
+is planned for January 2027) - it adds `RoutingRequest.timeoutMillis` (see [Request deadline (DIRECT)](#request-deadline-direct)).
+Until it is published a plain build fails with `Could not find io.github.inframeshai:inframesh-node:0.1.15`; build against an
+`infra-node` source checkout next to this repository (composite build, nothing read from `~/.m2`):
+`./gradlew --include-build ../infra-node build` (also for `bootRun` / `bootJar`; in IntelliJ IDEA link `../infra-node` as a Gradle
+project). `dependencyInsight --dependency inframesh-node` must then show `project :infra-node:inframesh-node`.
+Earlier versions: `0.1.5` added `NodeErrorCarrier` so an OUTBOUND Router can
 send its own `NodeError.code` (see [Error codes](#error-codes-for-refused-requests)), `0.1.6`
 adds `RoutingRequest.dataRoutingPolicy` (see [Data routing policy](#data-routing-policy)), and `0.1.7`
 adds `CANCEL` handling for non-streaming OUTBOUND `REQUEST`s (Console also sends it to an OUTBOUND Router
@@ -463,9 +469,9 @@ tool guard leaves Router handlers alone). `0.1.11` makes the node API key check 
 `X-Infra-Api-Key` unless listed in `infra.node.public-paths` (the examples serve only `/api/**`, which can never be public). `0.1.12` adds the DIRECT route cancel contract
 (`DIRECT_ROUTE_CANCEL`, see [DIRECT route cancel](#direct-route-cancel)). `0.1.13` adds connection response
 detection (`response-timeout`, WebSocket Ping) and `0.1.14` publishes Jackson 3.1.8 (security patch); neither changes
-the Router contract. Until a version is on Maven Central, publish it
+the Router contract. Alternatively, publish an unreleased version
 locally from the `infra-node` repository and build with an init script that reads only that SDK from
-`~/.m2` (the build itself resolves from Maven Central only):
+`~/.m2` (the build itself resolves from Maven Central only; make sure no older artifact with the same version is left there):
 
 ```bash
 cd ../infra-node && ./gradlew publishToMavenLocal
@@ -1915,6 +1921,25 @@ controllers. A cancel is a signal to the handler only; what actually stops diffe
 `router-laya-example` (Python) does not declare the capability: Console sends it neither the header nor the cancel, and its contract
 is unchanged. When an example declares other capabilities (e.g. `ROUTING_RESPONSE_SCHEMA_SENSITIVITY`), keep `DIRECT_ROUTE_CANCEL` in
 the same list - setting `infra.node.capabilities` replaces it.
+
+## Request deadline (DIRECT)
+
+Console (with infra-node `0.1.15`, not yet on Maven Central) sends `RoutingRequest.timeoutMillis`: the remaining time budget of the
+whole client request, computed right before the routing call. Over OUTBOUND the SDK enforces it. It does not own the DIRECT
+`/api/v1/route` endpoint, so the four Java examples apply it in their route controller (`DirectRequestDeadline` - only there, so an
+OUTBOUND request is never bounded twice):
+
+| `timeoutMillis` | Behaviour |
+|---|---|
+| absent | as before (an older Console) |
+| `0` or negative | already expired: `504`, no routing |
+| positive | the budget, measured from the controller, bounds the routing; when it runs out the handler thread is interrupted (as by `DIRECT_ROUTE_CANCEL`) and the answer is `504` - whatever the routing still returned |
+
+The Router's own timeouts stay (the shorter limit wins), and the budget is never reset. An expired request selects no Worker: there
+is no fallback and no retry, and the candidates, capabilities and data routing policy checks are untouched. What the interrupt stops
+is the table above (verified for `router-jev-example` against a stub Jev API: its HTTP call is closed at the budget). No new error
+code: Console reads DIRECT Router errors by status, and an answer that arrives after Console's own wait is classified as Console's
+timeout. `router-laya-example` (Python) does not apply it yet.
 
 ---
 

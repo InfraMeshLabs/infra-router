@@ -25,6 +25,7 @@ public class RoutingController {
 
     @PostMapping("/route")
     public RoutingResponse route(@RequestBody RoutingRequest request) {
-        return routerService.route(request);
+        // Request deadline (timeoutMillis): DIRECT only - the SDK enforces it over OUTBOUND (DirectRequestDeadline).
+        return DirectRequestDeadline.run(request.timeoutMillis(), () -> routerService.route(request));
     }
 }
