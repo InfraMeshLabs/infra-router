@@ -13,16 +13,20 @@ name: Security checks
 #   in are NOT scanned (UNSCANNED warning, partial result for that example - Release Gate). Any other unresolved
 #   dependency fails the job.
 on:
-  # Automatic triggers are paused until the January 2027 release preparation (InfraMesh remote CI suspension -
-  # infra-console docs/architecture-roadmap.md C10). To restore: remove the "# [paused] " prefix from the lines below,
-  # delete this note and any line marked "[paused-added]".
-  # [paused] push:
-  # [paused]   branches: [dev, main]
-  # [paused] pull_request:
-  # [paused]   branches: [dev, main]
-  # [paused] schedule:
-  # [paused]   - cron: '23 3 * * 1'
+  # dev Push + main 대상 pull_request만 - dev -> main PR의 Merge 결과와 main Push가 같은 내용을 다시 검사하지 않게 한다(C10 2026-12-14).
+  # main은 Merge 전 PR에서 검사된다(외부 기여 PR도 포함).
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 3 * * 1'
   workflow_dispatch:
+
+# 같은 Ref의 새 Commit이 오면 앞선 검증 Run을 취소한다(검증 전용 - Publish / 외부 상태 변경 없음). 취소 = 성공 아님.
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
