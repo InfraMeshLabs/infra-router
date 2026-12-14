@@ -2103,6 +2103,12 @@ When the Router contract changes, the corresponding `infra-node` version should 
 
 ---
 
+# Security
+
+To report a vulnerability, see [SECURITY.md](SECURITY.md). Do not open public issues with vulnerability details.
+
+---
+
 # License
 
 Apache License 2.0
