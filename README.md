@@ -1913,7 +1913,7 @@ controllers. A cancel is a signal to the handler only; what actually stops diffe
 
 | Example | When interrupted | AI runtime |
 |---|---|---|
-| `router-spring-ai-example` | the `ChatModel` call fails and the handler ends (`502`) right away (measured: within ~10 ms) | Ollama keeps generating until its answer is complete (measured 3.4-4.1 s) - the model run is **not** stopped |
+| `router-spring-ai-example` | the `ChatModel` call fails and the handler ends (`502`) right away (measured: within ~10 ms) | the aborted HTTP call stops the Ollama generation (Ollama `stop: cancel task`). This needs Ollama request bodies sent with `Content-Length`, which the example configures (`bufferedRequestBodies`): with the default chunked body Ollama (Go `net/http`) did not notice the closed connection and kept generating until done (measured 3.4-4.1 s before the fix; with it, a 2 s DIRECT deadline ended the Ollama call at 2 s - measured with Ollama 0.40.22 / `gemma4:e4b`, not every version or runtime) |
 | `router-jev-example` | `WebClient.block()` gives up and cancels the HTTP call to the Jev API | whether Jev stops server-side is not verified |
 | `router-laya-java-example` | a call waiting for the serialized Laya engine gives up without running `predict`; the optional Ollama sensitivity judge (JDK `HttpClient`) gives up and answers `UNKNOWN` | a `predict` already running is in-process ONNX work and finishes; a running judge request is not verified to stop in Ollama |
 | `router-static-example` | nothing to interrupt (in-memory scoring, milliseconds) | none |
