@@ -44,7 +44,7 @@ _TIER_RANK = {WorkerTier.SMALL: 0, WorkerTier.MEDIUM: 1, WorkerTier.POWERFUL: 2}
 
 
 class RoutingError(Exception):
-    """A routing failure reported to Console with an HTTP status (422 / 502), never papered over."""
+    """A routing failure reported to Console with an HTTP status (422 / 502 / 504), never papered over."""
 
     def __init__(self, status: int, message: str, code: Optional[str] = None) -> None:
         super().__init__(message)
@@ -184,6 +184,10 @@ class RoutingRequest(_Contract):
     workers: Annotated[list[WorkerCandidate], _NullAsEmpty] = []
     # From Console's Team settings, never client input. Missing / null means AUTO.
     data_routing_policy: Optional[DataRoutingPolicy] = None
+    # Request deadline (infra-node 0.1.15 RoutingRequest.timeoutMillis): the remaining budget in ms. Missing / null = unknown
+    # (as before); 0 or negative = already expired (refused before routing - main.route). A positive value is not enforced here:
+    # a running Laya predict cannot be interrupted (no cancel / deadline enforcement in this Router, see README).
+    timeout_millis: Optional[int] = None
 
 
 class RoutingResponse(_Contract):

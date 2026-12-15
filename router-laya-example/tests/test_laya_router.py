@@ -301,3 +301,58 @@ def test_health_follows_the_node_health_contract(client):
     assert set(body["system"]) == {"cpu", "memory", "gpus"}
     assert set(body["system"]["memory"]) == {"total", "used", "available"}
     assert body["runtime"] == {"activeRequests": 0}
+
+
+# --- Request deadline (timeoutMillis, minimal: expired requests only) ------------------------
+
+
+def _with_budget(budget, **extra):
+    body = routing_request([worker(1, "gemma3:4b"), worker(2, "qwen3:8b")])
+    body.update(extra)
+    if budget != "absent":
+        body["timeoutMillis"] = budget
+    return body
+
+
+@pytest.mark.parametrize("budget", ["absent", None, 1, 5_000, 2**63 - 1])
+def test_absent_null_or_positive_budget_routes_as_before(client, engine, budget):
+    response = client.post("/api/v1/route", json=_with_budget(budget))
+
+    assert response.status_code == 200
+    assert response.json() == {"workerId": 2}
+
+
+@pytest.mark.parametrize("budget", [0, -1, -(2**63)])
+def test_expired_budget_is_refused_without_routing(client, engine, budget):
+    before = len(engine.prompts)
+
+    response = client.post("/api/v1/route", json=_with_budget(budget))
+
+    assert response.status_code == 504
+    body = response.json()
+    assert body["message"] == "Request deadline (timeoutMillis) exceeded." and "code" not in body
+    assert body["path"] == "/api/v1/route"
+    assert len(engine.prompts) == before, "Laya must not run for an expired request"
+    # The next request routes normally.
+    assert client.post("/api/v1/route", json=_with_budget(5_000)).json() == {"workerId": 2}
+
+
+def test_expired_budget_does_not_bypass_authentication(client, engine):
+    headers = {"X-Infra-Api-Key": "wrong"}
+    assert client.post("/api/v1/route", headers=headers, json=_with_budget(0)).status_code == 401
+
+
+def test_policy_violation_with_a_valid_budget_keeps_its_refusal(client, engine):
+    external = {"workerId": 3, "provider": "OPENAI", "models": [{"provider": "OPENAI", "modelName": "gpt-4o", "executionLocation": "EXTERNAL"}]}
+    body = routing_request([external])
+    body.update({"timeoutMillis": 5_000, "dataRoutingPolicy": "INTERNAL_ONLY"})
+
+    response = client.post("/api/v1/route", json=body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "INTERNAL_ONLY_NO_LOCAL_WORKER"
+
+
+@pytest.mark.parametrize("budget", ["soon", {"ms": 1}, 1.5])
+def test_malformed_budget_is_a_bad_request(client, engine, budget):
+    assert client.post("/api/v1/route", json=_with_budget(budget)).status_code == 400

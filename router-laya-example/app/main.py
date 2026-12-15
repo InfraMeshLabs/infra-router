@@ -131,6 +131,10 @@ def create_app(
     # never stalls the event loop.
     @app.post(API_PATH_PREFIX + "/route", response_model=RoutingResponse)
     def route(request: RoutingRequest) -> RoutingResponse:
+        # Already expired (timeoutMillis 0 or negative): refuse before any routing work, as the Java Router examples do (504, no
+        # Worker, no fallback). Authentication (middleware) and request validation have already run.
+        if request.timeout_millis is not None and request.timeout_millis <= 0:
+            raise RoutingError(HTTPStatus.GATEWAY_TIMEOUT, "Request deadline (timeoutMillis) exceeded.")
         total_started = time.perf_counter()
 
         selection_started = time.perf_counter()

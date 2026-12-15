@@ -1939,7 +1939,7 @@ The Router's own timeouts stay (the shorter limit wins), and the budget is never
 is no fallback and no retry, and the candidates, capabilities and data routing policy checks are untouched. What the interrupt stops
 is the table above (verified for `router-jev-example` against a stub Jev API: its HTTP call is closed at the budget). No new error
 code: Console reads DIRECT Router errors by status, and an answer that arrives after Console's own wait is classified as Console's
-timeout. `router-laya-example` (Python) does not apply it yet.
+timeout. `router-laya-example` (Python) only refuses an already expired request (`0` or negative → `504`); it does not bound a running routing call.
 
 ---
 
