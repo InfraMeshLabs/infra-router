@@ -85,7 +85,9 @@ def create_app(
         log.info("Laya warm-up completed in %.0f ms; Router is READY.", _elapsed_ms(started))
         yield
 
-    app = FastAPI(title="InfraMesh Router (Laya)", lifespan=lifespan)
+    # AU-08: no interactive docs / schema endpoints (/docs, /redoc, /openapi.json). They sat outside the API key check (only
+    # /api/v1 is authenticated) and the Java Router examples expose none - the contract is documented in the README instead.
+    app = FastAPI(title="InfraMesh Router (Laya)", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 
     # --- Authentication (same rule as infra-node's NodeApiKeyServletFilter) -------------
 

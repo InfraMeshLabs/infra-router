@@ -356,3 +356,9 @@ def test_policy_violation_with_a_valid_budget_keeps_its_refusal(client, engine):
 @pytest.mark.parametrize("budget", ["soon", {"ms": 1}, 1.5])
 def test_malformed_budget_is_a_bad_request(client, engine, budget):
     assert client.post("/api/v1/route", json=_with_budget(budget)).status_code == 400
+
+
+@pytest.mark.parametrize("path", ["/docs", "/redoc", "/openapi.json", "/docs/oauth2-redirect"])
+def test_interactive_docs_and_schema_are_not_served(client, path):
+    # AU-08: these sat outside the /api/v1 API key check.
+    assert client.get(path, headers={"X-Infra-Api-Key": ""}).status_code == 404

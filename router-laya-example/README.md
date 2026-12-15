@@ -298,6 +298,7 @@ the fields this Router reads, not every DTO field - last checked against the `0.
   `workerId` is required on every candidate.
 - **Fail-closed locality**: only `executionLocation: "LOCAL"` counts as local; `null` or an unknown
   value is not local. A missing metric is left out of the score, never read as `0`.
+- **No interactive API docs**: `/docs`, `/redoc` and `/openapi.json` are not served (they sat outside the `/api/v1` API key check; the Java Router examples have none either). This section is the contract.
 - **Health** reports `status`, `system` and `runtime` and declares **no** `capabilities` (so no
   `capabilityRevision`): Console then sends this Router neither the route cancel nor `/api/v2/route`.
   Capability revision `2` is about Worker tool features and does not apply to a Router.
