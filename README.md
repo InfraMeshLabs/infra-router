@@ -93,7 +93,7 @@ model/provider constraints, and Worker runtime state together.
 Run it:
 
 ```bash
-./gradlew --include-build ../infra-node :router-spring-ai-example:bootRun
+INFRA_NODE_API_KEY=... ./gradlew --include-build ../infra-node :router-spring-ai-example:bootRun
 ```
 
 It listens on port `8090` and requires a local Ollama runtime (see `application.yml` in the
@@ -119,7 +119,7 @@ or as a fallback reference when an AI runtime is unavailable.
 Run it:
 
 ```bash
-./gradlew --include-build ../infra-node :router-static-example:bootRun
+INFRA_NODE_API_KEY=... ./gradlew --include-build ../infra-node :router-static-example:bootRun
 ```
 
 It listens on port `8091`.
@@ -226,7 +226,7 @@ Spring AI `ChatModel`, since it isn't a chat/completion model.
 Run it:
 
 ```bash
-JEV_API_KEY=... ./gradlew --include-build ../infra-node :router-jev-example:bootRun
+JEV_API_KEY=... INFRA_NODE_API_KEY=... ./gradlew --include-build ../infra-node :router-jev-example:bootRun
 ```
 
 It listens on port `8092`. Configuration (`router-jev-example/src/main/resources/application.yml`):
@@ -1715,16 +1715,22 @@ The API key is issued and managed through Infra Console. This is the whole mecha
   `inframesh.node.public-paths` (`infra.node.public-paths`), which can never open `/api/**`. (Up to `0.1.10` only `/api/v1`
   paths were checked.)
 - The key is configured as `inframesh.node.api-key` (alias `infra.node.api-key`, see the SDK README) and must be a UUID.
+  The example `application.yml` files commit no key: they read `INFRA_NODE_API_KEY` (`INFRA_NODE_API_KEY=...` in the run commands
+  above). Unset, no key is configured and every request is rejected with `401`.
 - A request whose `X-Infra-Api-Key` header is missing or does not equal the configured key
   exactly is rejected with `401` and an empty body.
 
 ```yaml
 infra:
   node:
-    api-key: ${INFRA_NODE_API_KEY}
+    api-key: ${INFRA_NODE_API_KEY:}
 ```
 
 There is no authentication mode setting and no SDK switch to disable the filter.
+
+**Do not commit node secrets to the examples.** A Node API key, `nodeId` or `credential` in a committed `application*.yml`, README
+or script is public: use an environment placeholder with an empty default (`${INFRA_NODE_API_KEY:}`, `${INFRAMESH_NODE_ID:}`,
+`${INFRAMESH_NODE_CREDENTIAL:}`), and if a real value was ever committed, revoke it in the Console that issued it (Git history keeps it).
 
 OUTBOUND connections do not use the API key: the node authenticates to Console with its
 `nodeId` and `credential` during the WebSocket handshake (see [Connection Mode](#connection-mode)).

@@ -239,8 +239,8 @@ example's `application.yml`, plus where the model lives:
 | `model-capabilities` | examples | `pattern` (case-insensitive, `*` / `?` wildcards) → `tier`; first match wins. |
 | `weights` | `0.30/0.25/0.20/0.15/0.10` | Load Score weights, same as `router-static-example`; must sum to 1.0. |
 
-Authentication is infra-node's: `infra.node.api-key`, from `INFRA_NODE_API_KEY` (the
-committed default is a local development key only).
+Authentication is infra-node's: `infra.node.api-key`, from `INFRA_NODE_API_KEY` (no key is
+committed - unset, every request is rejected with `401`).
 
 ### Prompts
 
