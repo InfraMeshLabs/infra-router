@@ -5,6 +5,7 @@ prompt is not deterministic and is deliberately not asserted here.
 """
 
 import time
+import uuid
 
 import pytest
 from fastapi.testclient import TestClient
@@ -15,7 +16,7 @@ from app.main import create_app
 from app.models import ChatMessage, RoutingError, RoutingRequest, WorkerTier
 from app.prompt_builder import PromptBuilder
 
-API_KEY = "0e009b03-345e-4b23-9091-d3f9be20182d"
+API_KEY = str(uuid.uuid4())  # test-only key, new on every run
 
 
 class FakeEngine:
