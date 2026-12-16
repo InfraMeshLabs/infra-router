@@ -33,6 +33,8 @@ dependencies {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // Test-only node API key, new on every run: application.yml commits no key (INFRA_NODE_API_KEY, empty = every request 401).
+    environment 'INFRA_NODE_API_KEY', UUID.randomUUID().toString()
 }
 
 tasks.withType(JavaCompile).configureEach {

@@ -41,6 +41,8 @@ dependencies {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // Test-only node API key, new on every run: application.yml commits no key (INFRA_NODE_API_KEY, empty = every request 401).
+    environment 'INFRA_NODE_API_KEY', UUID.randomUUID().toString()
     // The real-model test (LayaModelIntegrationTest) runs only when these point at a prepared
     // checkpoint and graph; otherwise it is skipped. Declared as inputs so toggling them
     // re-runs the suite instead of reusing an up-to-date result from the other mode.
