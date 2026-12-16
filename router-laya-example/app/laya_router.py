@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
 
@@ -12,6 +13,8 @@ from app.models import RoutingError, WorkerTier
 log = logging.getLogger(__name__)
 
 BAD_GATEWAY = 502
+GATEWAY_TIMEOUT = 504
+DEADLINE_EXCEEDED_MESSAGE = "Request deadline (timeoutMillis) exceeded."
 WARM_UP_PROMPT = "Hello"
 QUESTION_KEY = "worker"
 
@@ -97,12 +100,18 @@ class LayaRouter:
         self._predict(WARM_UP_PROMPT)
         self._ready = True
 
-    def classify(self, prompt: str) -> TierDecision:
+    def classify(self, prompt: str, deadline: Optional[float] = None) -> TierDecision:
+        """deadline: time.monotonic() value by which the request's budget (timeoutMillis) runs
+        out, or None for no budget. A request whose budget ran out while it waited for the
+        predict lock is answered 504 without running predict. A predict that has started is
+        never interrupted - it runs to completion even if the budget runs out meanwhile."""
         if not self._ready:
             raise RoutingError(BAD_GATEWAY, "The Laya model is not loaded yet.")
 
         try:
-            result = self._predict(prompt)
+            result = self._predict(prompt, deadline)
+        except RoutingError:
+            raise
         except Exception as e:
             raise RoutingError(BAD_GATEWAY, f"The Laya predict call failed: {e}") from e
 
@@ -116,6 +125,25 @@ class LayaRouter:
         probabilities = _get(answer, "probabilities")
         return TierDecision(tier=tier, probabilities=dict(probabilities) if probabilities else None)
 
-    def _predict(self, prompt: str) -> Any:
-        with self._predict_lock:
+    def _predict(self, prompt: str, deadline: Optional[float] = None) -> Any:
+        if not self._acquire(deadline):
+            raise RoutingError(GATEWAY_TIMEOUT, DEADLINE_EXCEEDED_MESSAGE)
+        try:
             return self._engine.predict(prompt, QUESTIONS)
+        finally:
+            self._predict_lock.release()
+
+    def _acquire(self, deadline: Optional[float]) -> bool:
+        # Waits for the lock at most until the deadline, then checks the budget once more right
+        # after getting it (the wait may end exactly at the deadline).
+        if deadline is None:
+            return self._predict_lock.acquire()
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        if not self._predict_lock.acquire(timeout=min(remaining, threading.TIMEOUT_MAX)):
+            return False
+        if time.monotonic() >= deadline:
+            self._predict_lock.release()
+            return False
+        return True

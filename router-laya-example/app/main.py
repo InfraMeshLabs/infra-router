@@ -32,7 +32,7 @@ from fastapi.responses import JSONResponse
 
 from app.config import Settings
 from app.data_routing import DataRoutingGuard, SensitivityChecker, not_configured, policy_of
-from app.laya_router import LayaRouter
+from app.laya_router import DEADLINE_EXCEEDED_MESSAGE, LayaRouter
 from app.models import (
     CpuInfo,
     DataRoutingPolicy,
@@ -136,7 +136,10 @@ def create_app(
         # Already expired (timeoutMillis 0 or negative): refuse before any routing work, as the Java Router examples do (504, no
         # Worker, no fallback). Authentication (middleware) and request validation have already run.
         if request.timeout_millis is not None and request.timeout_millis <= 0:
-            raise RoutingError(HTTPStatus.GATEWAY_TIMEOUT, "Request deadline (timeoutMillis) exceeded.")
+            raise RoutingError(HTTPStatus.GATEWAY_TIMEOUT, DEADLINE_EXCEEDED_MESSAGE)
+        # Positive budget: measured from here on the monotonic clock. Only the wait for the predict
+        # lock honours it (LayaRouter.classify) - a running predict cannot be stopped.
+        deadline = time.monotonic() + request.timeout_millis / 1000 if request.timeout_millis is not None else None
         total_started = time.perf_counter()
 
         selection_started = time.perf_counter()
@@ -149,7 +152,7 @@ def create_app(
             raise RoutingError(UNPROCESSABLE_ENTITY, "The routing request contains no message content to route on.")
 
         laya_started = time.perf_counter()
-        decision = laya.classify(prompt)
+        decision = laya.classify(prompt, deadline)
         laya_ms = _elapsed_ms(laya_started)
 
         required_tier = decision.required_tier(settings.confidence_threshold)

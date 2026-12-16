@@ -291,10 +291,12 @@ the fields this Router reads, not every DTO field - last checked against the `0.
   `responseFormat` is only sent to Routers that declare `ROUTING_RESPONSE_SCHEMA_SENSITIVITY`, which
   this one does not.
 - **Strict**: `dataRoutingPolicy` - missing / `null` is `AUTO`, an unknown value is `400`.
-- **Request deadline (minimal)**: `timeoutMillis` missing / `null` or positive routes as before; `0` or negative (already
-  expired) is refused with `504` before any routing work - after authentication and request validation, without a Worker and
-  without fallback, the same answer as the Java Router examples. A non-integer value is `400`. A positive budget is **not
-  enforced**: a running Laya predict cannot be interrupted (see Known Limitations).
+- **Request deadline**: `timeoutMillis` missing / `null` routes as before; `0` or negative (already expired) is refused with
+  `504` before any routing work - after authentication and request validation, without a Worker and without fallback, the
+  same answer as the Java Router examples. A non-integer value is `400`. A positive budget, measured from the route handler,
+  bounds the wait for the Laya predict lock: a request whose budget runs out while it waits (or right when it gets the lock)
+  is answered `504` without running predict. A predict that has started is **not** interrupted and returns its result even
+  if the budget runs out meanwhile (see Known Limitations).
   `workerId` is required on every candidate.
 - **Fail-closed locality**: only `executionLocation: "LOCAL"` counts as local; `null` or an unknown
   value is not local. A missing metric is left out of the score, never read as `0`.
@@ -387,9 +389,10 @@ The Laya `Router` is created once per process and reused for every request.
   `application.yml`; `WorkerCandidate` carries no capability field.
 - **`requiredCapabilities` and `minimumVramBytes` are not enforced**, as in the other
   examples — `WorkerCandidate` has nothing to check them against.
-- **No cancel / running deadline.** Only already-expired requests are refused. A request whose budget runs out while it is
-  routed still finishes its predict; Console has stopped waiting by then (its own Router timeout / request deadline). This
-  Router declares no `DIRECT_ROUTE_CANCEL`, so Console sends it no cancel.
+- **No cancel; a running predict is not bounded.** The budget only bounds the wait for the predict lock. A request whose budget
+  runs out during its predict still finishes it; Console has stopped waiting by then (its own Router timeout / request
+  deadline). Python cannot stop a running thread and Laya's ONNX predict cannot be interrupted. This Router declares no
+  `DIRECT_ROUTE_CANCEL`, so Console sends it no cancel.
 - **DIRECT mode only.** The OUTBOUND WebSocket connection is provided by the Java
   `infra-node` SDK and is not implemented here.
 - **Health GPU info** is reported for NVIDIA (`nvidia-smi`) only; other hosts report no GPUs.

@@ -4,6 +4,8 @@ Laya itself is always replaced by a fake engine: what the model judges for a giv
 prompt is not deterministic and is deliberately not asserted here.
 """
 
+import time
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -314,7 +316,7 @@ def _with_budget(budget, **extra):
     return body
 
 
-@pytest.mark.parametrize("budget", ["absent", None, 1, 5_000, 2**63 - 1])
+@pytest.mark.parametrize("budget", ["absent", None, 1_000, 5_000, 2**63 - 1])
 def test_absent_null_or_positive_budget_routes_as_before(client, engine, budget):
     response = client.post("/api/v1/route", json=_with_budget(budget))
 
@@ -335,6 +337,88 @@ def test_expired_budget_is_refused_without_routing(client, engine, budget):
     assert len(engine.prompts) == before, "Laya must not run for an expired request"
     # The next request routes normally.
     assert client.post("/api/v1/route", json=_with_budget(5_000)).json() == {"workerId": 2}
+
+
+# --- Request deadline while waiting for the predict lock (RC-5 D1) ---------------------------
+
+
+def test_budget_running_out_while_waiting_for_the_lock_answers_504_without_predict():
+    engine = FakeEngine()
+    laya = warmed_up(engine)
+    before = len(engine.prompts)
+    laya._predict_lock.acquire()                     # another request is predicting
+    try:
+        with pytest.raises(RoutingError) as refused:
+            laya.classify("waits", deadline=time.monotonic() + 0.05)
+    finally:
+        laya._predict_lock.release()
+
+    assert refused.value.status == 504 and refused.value.message == "Request deadline (timeoutMillis) exceeded."
+    assert len(engine.prompts) == before, "predict must not run for a request whose budget ran out"
+    assert not laya._predict_lock.locked()
+    assert laya.classify("next").tier == WorkerTier.MEDIUM
+
+
+def test_budget_running_out_right_after_getting_the_lock_skips_predict_and_releases_it(monkeypatch):
+    engine = FakeEngine()
+    laya = warmed_up(engine)
+    before = len(engine.prompts)
+    clock = iter([0.0, 2.0])                        # before the wait: 1 s left; right after the lock: past the deadline
+    monkeypatch.setattr("app.laya_router.time.monotonic", lambda: next(clock))
+
+    with pytest.raises(RoutingError) as refused:
+        laya.classify("late", deadline=1.0)
+
+    assert refused.value.status == 504
+    assert len(engine.prompts) == before
+    assert not laya._predict_lock.locked()
+
+
+def test_expired_deadline_does_not_wait_for_the_lock():
+    engine = FakeEngine()
+    laya = warmed_up(engine)
+    laya._predict_lock.acquire()
+    try:
+        started = time.monotonic()
+        with pytest.raises(RoutingError):
+            laya.classify("expired", deadline=started - 1)
+        assert time.monotonic() - started < 0.05
+    finally:
+        laya._predict_lock.release()
+
+
+def test_a_running_predict_is_not_interrupted_when_the_budget_runs_out():
+    class SlowEngine(FakeEngine):
+        def predict(self, prompt, questions):
+            if prompt != WARM_UP_PROMPT:
+                time.sleep(0.2)
+            return super().predict(prompt, questions)
+
+    laya = warmed_up(SlowEngine())
+    # The budget runs out during predict: the result is still returned (the limit of D1 - only the lock wait is bounded).
+    assert laya.classify("slow", deadline=time.monotonic() + 0.05).tier == WorkerTier.MEDIUM
+    assert not laya._predict_lock.locked()
+
+
+def test_route_answers_504_when_the_budget_runs_out_waiting_for_another_predict(engine):
+    laya = LayaRouter(engine_factory=lambda: engine)
+    settings = Settings(api_key=API_KEY, fallback_policy=FallbackPolicy.STRICT, model_capabilities=(
+        ModelCapabilityRule("gemma3:4b", WorkerTier.SMALL),
+        ModelCapabilityRule("qwen3:8b", WorkerTier.MEDIUM),
+    ))
+    with TestClient(create_app(settings=settings, laya_router=laya), headers={"X-Infra-Api-Key": API_KEY}) as test_client:
+        before = len(engine.prompts)
+        laya._predict_lock.acquire()
+        try:
+            response = test_client.post("/api/v1/route", json=_with_budget(100))
+        finally:
+            laya._predict_lock.release()
+
+        assert response.status_code == 504
+        body = response.json()
+        assert body["message"] == "Request deadline (timeoutMillis) exceeded." and "code" not in body
+        assert len(engine.prompts) == before
+        assert test_client.post("/api/v1/route", json=_with_budget(5_000)).json() == {"workerId": 2}
 
 
 def test_expired_budget_does_not_bypass_authentication(client, engine):
