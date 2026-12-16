@@ -2,7 +2,9 @@ server:
   port: 8091
 infra:
   node:
-    api-key: 882684db-f657-4f42-8c17-fe1a1b485c41
+    # Node API key issued by Infra Console (a UUID) - set INFRA_NODE_API_KEY; never commit a key here.
+    # Unset or empty: no key is configured and every request is rejected with 401 (fail closed).
+    api-key: ${INFRA_NODE_API_KEY:}
     # DIRECT route cancel (infra-node 0.1.12, D388): the SDK tracks each Console route call on its request thread and serves
     # POST /api/v1/route/cancel (behind the API key), which interrupts that call's handler. Interrupt is a signal only - see README.
     capabilities:

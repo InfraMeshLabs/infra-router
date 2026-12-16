@@ -2,9 +2,9 @@ server:
   port: 8094
 infra:
   node:
-    # Node API key issued by Infra Console. Set INFRA_NODE_API_KEY; the default is a local
-    # development key only.
-    api-key: ${INFRA_NODE_API_KEY:6187a60c-ee5f-4274-bb53-a7acf07f74f6}
+    # Node API key issued by Infra Console (a UUID) - set INFRA_NODE_API_KEY; never commit a key here.
+    # Unset or empty: no key is configured and every request is rejected with 401 (fail closed).
+    api-key: ${INFRA_NODE_API_KEY:}
     # DIRECT route cancel (infra-node 0.1.12, D388): the SDK tracks each Console route call on its request thread and serves
     # POST /api/v1/route/cancel (behind the API key), which interrupts that call's handler. Interrupt is a signal only - see README.
     capabilities:
