@@ -93,7 +93,7 @@ model/provider constraints, and Worker runtime state together.
 Run it:
 
 ```bash
-./gradlew :router-spring-ai-example:bootRun
+./gradlew --include-build ../infra-node :router-spring-ai-example:bootRun
 ```
 
 It listens on port `8090` and requires a local Ollama runtime (see `application.yml` in the
@@ -119,7 +119,7 @@ or as a fallback reference when an AI runtime is unavailable.
 Run it:
 
 ```bash
-./gradlew :router-static-example:bootRun
+./gradlew --include-build ../infra-node :router-static-example:bootRun
 ```
 
 It listens on port `8091`.
@@ -226,7 +226,7 @@ Spring AI `ChatModel`, since it isn't a chat/completion model.
 Run it:
 
 ```bash
-JEV_API_KEY=... ./gradlew :router-jev-example:bootRun
+JEV_API_KEY=... ./gradlew --include-build ../infra-node :router-jev-example:bootRun
 ```
 
 It listens on port `8092`. Configuration (`router-jev-example/src/main/resources/application.yml`):
@@ -323,7 +323,7 @@ prepare the english + multilingual checkpoints/ONNX graphs once, then:
 
 ```bash
 LAYA_CHECKPOINTS=... LAYA_ONNX_ROOT=... INFRA_NODE_API_KEY=... \
-  ./gradlew :router-laya-java-example:bootRun
+  ./gradlew --include-build ../infra-node :router-laya-java-example:bootRun
 ```
 
 It listens on port `8094`. Until laya-java is installed locally the root `./gradlew build`
@@ -1707,13 +1707,14 @@ Routers authenticate DIRECT requests from InfraMesh Console with the node API ke
 X-Infra-Api-Key: <NODE_API_KEY>
 ```
 
-The API key is issued and managed through Infra Console. In `infra-node` `0.1.1` this is the
-whole mechanism, and it is always on:
+The API key is issued and managed through Infra Console. This is the whole mechanism, and it is always on:
 
 - The SDK auto-configures a filter (`NodeApiKeyServletFilter` for servlet applications,
-  `NodeApiKeyFilter` for reactive ones) on every path starting with `/api/v1` — the Router's
-  own `POST /api/v1/route` as well as `GET /api/v1/health`. Other paths are not checked.
-- The key is configured as `infra.node.api-key` and must be a UUID.
+  `NodeApiKeyFilter` for reactive ones). Since `0.1.11` it is fail-closed: every inbound path needs the key - the Router's
+  own `POST /api/v1/route`, `GET /api/v1/health`, `POST /api/v1/route/cancel` and any other path - unless listed in
+  `inframesh.node.public-paths` (`infra.node.public-paths`), which can never open `/api/**`. (Up to `0.1.10` only `/api/v1`
+  paths were checked.)
+- The key is configured as `inframesh.node.api-key` (alias `infra.node.api-key`, see the SDK README) and must be a UUID.
 - A request whose `X-Infra-Api-Key` header is missing or does not equal the configured key
   exactly is rejected with `401` and an empty body.
 
@@ -1781,7 +1782,7 @@ inframesh:
 INFRAMESH_CONSOLE_URL=https://console.example.com \
 INFRAMESH_NODE_ID=<uuid> \
 INFRAMESH_NODE_CREDENTIAL=<credential> \
-./gradlew :router-static-example:bootRun --args='--spring.profiles.active=outbound'
+./gradlew --include-build ../infra-node :router-static-example:bootRun --args='--spring.profiles.active=outbound'
 ```
 
 Each example registers one Router REQUEST handler that reuses the **same** `RouterService` as DIRECT's `POST /api/v1/route` — only the transport differs:

@@ -206,7 +206,7 @@ ls ~/src/laya/laya-java/.work/checkpoints ~/src/laya/laya-java/.work/onnx   # en
 export LAYA_CHECKPOINTS=~/src/laya/laya-java/.work/checkpoints
 export LAYA_ONNX_ROOT=~/src/laya/laya-java/.work/onnx
 
-INFRA_NODE_API_KEY=<node api key> ./gradlew :router-laya-java-example:bootRun
+INFRA_NODE_API_KEY=<node api key> ./gradlew --include-build ../infra-node :router-laya-java-example:bootRun
 ```
 
 Only an unquoted shell `export` expands `~`. In an IDE run configuration or a `.env` file, give
@@ -261,7 +261,7 @@ on this wording, so re-check the tiers it picks (`LayaModelIntegrationTest`) aft
 ## Tests
 
 ```bash
-./gradlew :router-laya-java-example:test
+./gradlew --include-build ../infra-node :router-laya-java-example:test
 ```
 
 runs everything with Laya mocked, and skips `LayaModelIntegrationTest`. With

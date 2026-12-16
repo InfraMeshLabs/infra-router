@@ -149,7 +149,7 @@ INFRA_NODE_API_KEY=<NODE_API_KEY> \
 uvicorn app.main:app --host 0.0.0.0 --port 8093
 ```
 
-It listens on port `8093` (the Java examples use `8090`–`8092`).
+It listens on port `8093` (the Java examples use `8090`–`8092` and `8094`).
 
 Run the tests (Laya is mocked; no checkpoint is needed):
 
