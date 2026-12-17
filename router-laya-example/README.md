@@ -169,6 +169,11 @@ docker run --rm -p 8093:8093 \
   inframesh-router-laya
 ```
 
+The base image is pinned by its multi-arch index digest (`FROM python:3.12-slim@sha256:...`), so the
+same build resolves on linux/amd64 and linux/arm64. To pick up a newer base, run
+`docker buildx imagetools inspect python:3.12-slim`, copy the top-level `Digest` into the `FROM` line
+and rebuild.
+
 The checkpoint is not baked into the image; it is downloaded when the container starts. To
 keep it across runs, mount the cache directory:
 
