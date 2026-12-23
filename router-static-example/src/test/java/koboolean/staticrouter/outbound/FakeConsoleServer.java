@@ -45,7 +45,7 @@ final class FakeConsoleServer implements AutoCloseable {
     private volatile Socket currentSocket;
 
     FakeConsoleServer() throws IOException {
-        this.serverSocket = new ServerSocket(0);
+        this.serverSocket = new ServerSocket(0, 50, java.net.InetAddress.getByName("127.0.0.1"));
         executor.submit(this::acceptLoop);
     }
 

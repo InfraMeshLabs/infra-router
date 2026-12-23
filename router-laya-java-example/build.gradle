@@ -41,6 +41,9 @@ dependencies {
 
 tasks.withType(Test).configureEach {
     useJUnitPlatform()
+    // Test servers on a random port listen on the address the tests connect to. On macOS a wildcard bind succeeds even when another
+    // process listens on 127.0.0.1 with the same port, and the connection then goes to that process (measured: 19 of 16,000).
+    systemProperty 'server.address', '127.0.0.1'
     // Test-only node API key, new on every run: application.yml commits no key (INFRA_NODE_API_KEY, empty = every request 401).
     environment 'INFRA_NODE_API_KEY', UUID.randomUUID().toString()
     // The real-model test (LayaModelIntegrationTest) runs only when these point at a prepared
