@@ -162,6 +162,9 @@ final class FakeConsoleServer implements AutoCloseable {
             closeFrames.incrementAndGet();
             return null; // close frame
         }
+        if (opcode == 0x9 || opcode == 0xA) {
+            return ""; // Ping / Pong - not a message (the SDK's Ping carries a payload)
+        }
 
         return new String(payload, StandardCharsets.UTF_8);
     }
