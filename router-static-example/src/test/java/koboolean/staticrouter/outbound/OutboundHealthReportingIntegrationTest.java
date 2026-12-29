@@ -134,11 +134,19 @@ class OutboundHealthReportingIntegrationTest {
     void shutdown_stopsHealthReporting() throws Exception {
         awaitEnvelope(NodeMessageType.HEALTH);
 
+        int closed = CONSOLE.closeFramesReceived();
         ((SmartLifecycle) connection).stop();
         assertThat(connection.isConnected()).isFalse();
 
-        // Drain anything already in flight, then no further HEALTH may arrive over 2+ intervals.
-        CONSOLE.awaitTextFrame(1);
+        // Everything sent before the close has been read once the close frame is (a HEARTBEAT and its Ping may both be waiting). Nothing may follow it over 2+ intervals.
+        long closeDeadline = System.nanoTime() + Duration.ofSeconds(5).toNanos();
+        while (CONSOLE.closeFramesReceived() == closed && System.nanoTime() < closeDeadline) {
+            Thread.sleep(10);
+        }
+        assertThat(CONSOLE.closeFramesReceived()).isEqualTo(closed + 1);
+        while (CONSOLE.awaitTextFrame(0) != null) {
+            // discard
+        }
         long deadline = System.nanoTime() + Duration.ofMillis(2500).toNanos();
         while (System.nanoTime() < deadline) {
             String frame = CONSOLE.awaitTextFrame(1);
